@@ -13,6 +13,7 @@ GROUPS: tuple[tuple[Action, str], ...] = (
     ("BUY", "BUY"),
     ("TRIM", "TRIM (if held)"),
     ("SELL", "SELL (if held)"),
+    ("HOLD", "HOLD"),
 )
 _CONF_ORDER = {"High": 0, "Med": 1, "Low": 2}
 # Non-breaking spaces: HTML (web, Telegram) would collapse plain ones.
@@ -48,7 +49,7 @@ def digest(
     previous: Mapping[str, Action] | None = None,
     unavailable: Iterable[str] = (),
 ) -> str:
-    """Monitor action digest: BUY / TRIM / SELL groups, then the HOLD tickers.
+    """Monitor action digest: BUY / TRIM / SELL / HOLD groups, one entry per ticker.
 
     Markdown-light: tickers are **bold**; use ``plain()`` for plain-text channels.
 
@@ -63,7 +64,7 @@ def digest(
     lines = [f"PIA · {when:%a %d %b · %H:%M} · {count or 'no'} {noun}"]
 
     for action, label in GROUPS:
-        group = sorted((c for c in actionable if c.action == action), key=_sort_key)
+        group = sorted((c for c in calls if c.action == action), key=_sort_key)
         if not group:
             continue
         lines += ["", f"{EMOJI[action]} {label}"]
@@ -76,13 +77,6 @@ def digest(
             if call.reasons:
                 lines.append(f"{COMMENT_INDENT}Comments: " + " · ".join(call.reasons))
 
-    holds = [
-        f"{c.ticker} (was {previous[c.ticker]})" if previous.get(c.ticker, "HOLD") != "HOLD" else c.ticker
-        for c in calls
-        if c.action == "HOLD"
-    ]
-    if holds:
-        lines += ["", f"{EMOJI['HOLD']} HOLD", " ".join(holds)]
     if missing := list(unavailable):
         lines += ["", "⚠️ No data", " ".join(missing)]
     return "\n".join(lines)

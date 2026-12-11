@@ -94,7 +94,7 @@ async def test_manual_run_sends_full_digest_and_persists(h):
     assert [c.action for c in result["calls"]] == ["BUY", "HOLD", "HOLD"]
     assert result["notified"] is True
     assert len(h.sent) == 1 and h.sent[0].startswith("PIA ·")
-    assert "**ASML**" in h.sent[0] and "⚪ HOLD\nAAPL VWCE.DE" in h.sent[0]
+    assert "**ASML**" in h.sent[0] and "⚪ HOLD\n**" in h.sent[0] and "**AAPL**" in h.sent[0]
 
     doc = h.saved()
     assert doc["version"] == 2 and doc["notified"] is True

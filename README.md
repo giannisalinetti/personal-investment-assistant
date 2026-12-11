@@ -135,7 +135,10 @@ PIA · Fri 11 Dec · 17:30 · 2 actions
   Comments: pullback in uptrend (-5%)
 
 ⚪ HOLD
-AAPL IBM NVDA SPY SLV
+**AAPL** $278 · conf Med
+  Comments: mixed signals · trend ↑
+**NVDA** $181 · conf Low
+  Comments: news risk: export curbs
 ```
 
 - **08:00 / 13:00:** sends only when a ticker's action changes, for example "TSLA TRIM (was HOLD)".

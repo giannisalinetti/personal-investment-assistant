@@ -34,7 +34,10 @@ TSLA = call(
     upside_pct=-24.8,
     reasons=["2 downgrades in 30d", "< EMA50"],
 )
-HOLDS = [call(t, "HOLD") for t in ("AAPL", "MSFT")]
+HOLDS = [
+    call("AAPL", "HOLD", score=0.1, reasons=["mixed signals"]),
+    call("MSFT", "HOLD", price=410.5, currency="USD"),
+]
 
 
 def test_digest_layout():
@@ -54,7 +57,9 @@ def test_digest_layout():
             "\u00a0\u00a0Comments: 2 downgrades in 30d · < EMA50",
             "",
             "⚪ HOLD",
-            "AAPL MSFT",
+            "**AAPL** €100 · conf Med",
+            "\u00a0\u00a0Comments: mixed signals",
+            "**MSFT** $410 · conf Med",
         ]
     )
 
@@ -62,7 +67,7 @@ def test_digest_layout():
 def test_digest_with_no_actions():
     text = render.digest(HOLDS, when=WHEN)
     assert text.splitlines()[0] == "PIA · Fri 11 Dec · 17:30 · no actions"
-    assert "⚪ HOLD\nAAPL MSFT" in text
+    assert "⚪ HOLD\n**AAPL** €100 · conf Med" in text
 
 
 def test_card_layout():
@@ -106,7 +111,7 @@ def test_digest_bold_tickers_for_telegram_web_and_plain_for_email():
 
 def test_hold_line_marks_changes():
     text = render.digest([call("AAPL", "HOLD"), call("MSFT", "HOLD")], when=WHEN, previous={"AAPL": "BUY"})
-    assert "⚪ HOLD\nAAPL (was BUY) MSFT" in text
+    assert "**AAPL** €100 · conf Med (was BUY)\n**MSFT** €100 · conf Med" in text
 
 
 def test_digest_flags_unavailable_tickers():
