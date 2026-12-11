@@ -7,6 +7,7 @@ import pandas as pd
 
 from pia.config import WatchlistEntry
 from pia.models import ActionCall
+from pia.web import chart
 from pia.web.chart import RANGES, build_series
 from pia.web.state_view import build_dashboard_view
 
@@ -82,3 +83,47 @@ def test_chart_series_short_history():
     points = build_series(_frame(40), "3m")
     assert len(points) == 40
     assert all(p["e50"] is None and p["e200"] is None for p in points)
+
+
+def _bars(days: list[str], per_day: int = 78) -> pd.DataFrame:
+    index = pd.DatetimeIndex(
+        [
+            ts
+            for d in days
+            for ts in pd.date_range(f"{d} 09:30", periods=per_day, freq="5min", tz="America/New_York")
+        ]
+    )
+    return pd.DataFrame({"close": np.linspace(100, 110, len(index))}, index=index)
+
+
+def test_intraday_series_keeps_last_sessions():
+    bars = _bars(["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"])
+    day = chart.build_intraday_series(bars, 1)
+    assert len(day) == 78 and {p["d"] for p in day} == {"2026-12-11"}
+    assert day[0]["t"] == "2026-12-11T09:30" and day[-1]["t"] == "2026-12-11T15:55"
+    assert day[0]["e50"] is None
+    assert len(chart.build_intraday_series(bars, 5)) == 5 * 78
+
+
+async def test_intraday_payload_marks_daily_moves_on_visible_days(monkeypatch):
+    returns = list(np.random.default_rng(1).normal(0, 0.5, 120))
+    returns[-1] = 7.0  # big move on the last session
+    close = 100 * np.cumprod([1.0, *[1 + r / 100 for r in returns]])
+    daily = pd.DataFrame({"close": close}, index=pd.bdate_range(end="2026-12-11", periods=len(close)))
+
+    async def history(ticker):
+        return daily
+
+    async def intraday(ticker):
+        return _bars(["2026-12-10", "2026-12-11"])
+
+    monkeypatch.setattr(chart, "cached_history", history)
+    monkeypatch.setattr(chart, "cached_intraday", intraday)
+    payload = await chart.chart_payload("MSFT", "1d")
+    assert payload["intraday"] is True and len(payload["points"]) == 78
+    assert [m["d"] for m in payload["moves"]] == ["2026-12-11"]
+    assert payload["prev_close"] == round(float(daily["close"].iloc[-2]), 4)
+    week = await chart.chart_payload("MSFT", "1w")
+    assert len(week["points"]) == 2 * 78  # only two sessions of bars available
+    assert "prev_close" not in week
+    assert (await chart.chart_payload("MSFT", "1m"))["intraday"] is False

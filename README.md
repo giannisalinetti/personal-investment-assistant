@@ -145,7 +145,7 @@ Not financial advice.
 
 ### Price chart and notable moves
 
-Click a dashboard row to see its price chart: daily close with EMA 50 and EMA 200, plus the analyst target and the stop.
+Click a dashboard row to see its price chart. **1D** and **1W** show 5-minute bars, and 1D adds a previous-close line. **1M–1Y** show the daily close with EMA 50 and EMA 200. Every range shows the analyst target and the stop.
 
 - **Markers:** ▲/▼ markers show the range's largest daily moves, at most 8 of them. A day counts when its move is at least 3% and at least 2.5× the stock's recent daily volatility.
 - **Move details:** clicking a marker, or a chip under the chart, shows:

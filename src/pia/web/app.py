@@ -221,7 +221,7 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=404, detail=f"{symbol} is not on the watchlist")
         payload = await chart_payload(symbol, range_)
         if payload is None:
-            raise HTTPException(status_code=404, detail=f"No price history for {symbol}")
+            raise HTTPException(status_code=404, detail=f"No price data for {symbol} in this range")
         return JSONResponse(payload)
 
     @app.get("/api/chart/{ticker}/moves/{day}")

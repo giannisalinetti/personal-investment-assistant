@@ -1,6 +1,8 @@
 /** Price chart for the dashboard detail row: close + EMA 50/200, target/stop lines, notable moves. */
 (function () {
   const RANGES = [
+    ["1d", "1D"],
+    ["1w", "1W"],
     ["1m", "1M"],
     ["3m", "3M"],
     ["6m", "6M"],
@@ -139,6 +141,7 @@
     }
     const currency = levels.currency;
     const refs = [
+      ["Prev close", payload.prev_close],
       ["Target", levels.target],
       ["Stop", levels.stop],
     ].filter(([, v]) => v != null);
@@ -170,14 +173,27 @@
       svg += `<text class="axis" x="${PAD.left - 8}" y="${y(t)}" text-anchor="end" dominant-baseline="middle">${esc(label)}</text>`;
     }
     // X labels: ~5 evenly spaced dates
-    // Month-year labels only when the series spans months (a recent listing may have a few weeks).
-    const long = points.length > 70;
-    const xCount = Math.min(5, points.length);
-    for (let k = 0; k < xCount; k++) {
-      const i = Math.round((k / (xCount - 1)) * (points.length - 1));
-      const anchor = k === 0 ? "start" : k === xCount - 1 ? "end" : "middle";
-      svg += `<text class="axis" x="${x(i)}" y="${HEIGHT - 6}" text-anchor="${anchor}">${esc(dateLabel(points[i].d, long))}</text>`;
+    // Intraday: 1D -> times, 1W -> weekdays. Daily: month-year only when the series spans months.
+    const long = !payload.intraday && points.length > 70;
+    const xLabel = (p) => {
+      if (!payload.intraday) return dateLabel(p.d, long);
+      if (payload.range === "1d") return p.t.slice(11);
+      return new Date(p.d + "T00:00:00").toLocaleDateString(undefined, { weekday: "short", day: "numeric" });
+    };
+    // 1W: one label where each session opens. Otherwise ~5 evenly spaced labels.
+    const xIdx = [];
+    if (payload.intraday && payload.range !== "1d") {
+      points.forEach((p, i) => {
+        if (i === 0 || p.d !== points[i - 1].d) xIdx.push(i);
+      });
+    } else {
+      const xCount = Math.min(5, points.length);
+      for (let k = 0; k < xCount; k++) xIdx.push(Math.round((k / (xCount - 1)) * (points.length - 1)));
     }
+    xIdx.forEach((i, k) => {
+      const anchor = payload.intraday && payload.range !== "1d" ? "start" : k === 0 ? "start" : k === xIdx.length - 1 ? "end" : "middle";
+      svg += `<text class="axis" x="${x(i)}" y="${HEIGHT - 6}" text-anchor="${anchor}">${esc(xLabel(points[i]))}</text>`;
+    });
     // Reference lines (under the data), labelled with name + value at the right end
     for (const [name, v] of refs) {
       svg += `<line class="ref" x1="${PAD.left}" x2="${PAD.left + iw}" y1="${y(v)}" y2="${y(v)}"/>`;
@@ -204,7 +220,8 @@
     const moves = payload.moves || [];
     const moveAt = new Map(); // point index -> move
     for (const m of moves) {
-      const i = points.findIndex((p) => p.d === m.d);
+      // Last point of the day: on intraday charts the daily move is complete at the close.
+      const i = points.map((p) => p.d).lastIndexOf(m.d);
       if (i < 0) continue;
       moveAt.set(i, m);
       const cx = x(i);
@@ -260,13 +277,14 @@
           dot.setAttribute("cy", y(v));
         }
       }
-      let rows = SERIES.map(
+      let rows = SERIES.filter((s) => p[s.key] != null || points.some((q) => q[s.key] != null)).map(
         (s) => `<div><span class="swatch ${s.cls}"></span>${s.label}<b>${esc(money(p[s.key], currency))}</b></div>`
       ).join("");
       rows += refs.map(([name, v]) => `<div><span class="swatch ref"></span>${name}<b>${esc(money(v, currency))}</b></div>`).join("");
       const move = moveAt.get(current);
       if (move) rows += `<div class="tip-move">${move.pct >= 0 ? "▲" : "▼"} ${pct(move.pct)} day · click for news</div>`;
-      tip.innerHTML = `<div class="tip-date">${esc(new Date(p.d + "T00:00:00").toLocaleDateString())}</div>${rows}`;
+      const stamp = new Date(p.d + "T00:00:00").toLocaleDateString() + (p.t ? ` ${p.t.slice(11)}` : "");
+      tip.innerHTML = `<div class="tip-date">${esc(stamp)}</div>${rows}`;
       svgEl.style.cursor = move ? "pointer" : "crosshair";
       tip.hidden = false;
       const scale = svgEl.clientWidth / width || 1;
@@ -351,12 +369,13 @@
     const open = moves.find((m) => m.d === selectedMove.get(payload.ticker));
     if (open) renderMovePanel(panel, payload.ticker, open);
 
+    const columns = SERIES.filter((s) => points.some((p) => p[s.key] != null));
     host.querySelector(".chart-table").innerHTML = `<details><summary>Data table</summary>
-      <div class="chart-table-scroll"><table><thead><tr><th>Date</th>${SERIES.map((s) => `<th>${s.label}</th>`).join("")}</tr></thead>
+      <div class="chart-table-scroll"><table><thead><tr><th>${payload.intraday ? "Time" : "Date"}</th>${columns.map((s) => `<th>${s.label}</th>`).join("")}</tr></thead>
       <tbody>${points
         .slice()
         .reverse()
-        .map((p) => `<tr><td>${esc(p.d)}</td>${SERIES.map((s) => `<td>${esc(money(p[s.key], currency))}</td>`).join("")}</tr>`)
+        .map((p) => `<tr><td>${esc(p.t ? p.t.replace("T", " ") : p.d)}</td>${columns.map((s) => `<td>${esc(money(p[s.key], currency))}</td>`).join("")}</tr>`)
         .join("")}</tbody></table></div></details>`;
   }
 

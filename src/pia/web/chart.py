@@ -7,9 +7,12 @@ import math
 import pandas as pd
 
 from pia.tools.technicals import ema
-from pia.tools.yfinance_tool import cached_history
+from pia.tools.yfinance_tool import cached_history, cached_intraday
 
-RANGES: dict[str, int] = {"1m": 21, "3m": 63, "6m": 126, "1y": 252}
+# Daily ranges: number of sessions shown. Intraday ranges: sessions of 5-minute bars.
+DAILY_RANGES: dict[str, int] = {"1m": 21, "3m": 63, "6m": 126, "1y": 252}
+INTRADAY_RANGES: dict[str, int] = {"1d": 1, "1w": 5}
+RANGES: dict[str, int] = INTRADAY_RANGES | DAILY_RANGES
 
 # A "notable move": |daily return| >= max(MOVE_MIN_PCT, MOVE_SIGMAS x trailing 20d stdev).
 MOVE_MIN_PCT = 3.0
@@ -39,6 +42,28 @@ def build_series(frame: pd.DataFrame, range_key: str) -> list[dict]:
     ]
 
 
+def build_intraday_series(frame: pd.DataFrame, sessions: int) -> list[dict]:
+    """5-minute closes of the last ``sessions`` trading days; ``t`` is exchange-local time."""
+    days = sorted(set(frame.index.date))[-sessions:]
+    visible = frame[pd.Index(frame.index.date).isin(days)]
+    return [
+        {
+            "d": idx.strftime("%Y-%m-%d"),
+            "t": idx.strftime("%Y-%m-%dT%H:%M"),
+            "c": _round(c),
+            "e50": None,
+            "e200": None,
+        }
+        for idx, c in zip(visible.index, visible["close"].astype(float), strict=True)
+    ]
+
+
+def previous_close(frame: pd.DataFrame, day: str) -> float | None:
+    """Last daily close before ``day`` (the 1D chart's reference line)."""
+    before = frame[[idx.strftime("%Y-%m-%d") < day for idx in frame.index]]
+    return _round(float(before["close"].iloc[-1])) if not before.empty else None
+
+
 def daily_returns_pct(frame: pd.DataFrame) -> pd.Series:
     return frame["close"].astype(float).pct_change() * 100
 
@@ -51,9 +76,12 @@ def candidate_moves(frame: pd.DataFrame) -> pd.Series:
     return returns[returns.abs() >= threshold].dropna()
 
 
-def detect_moves(frame: pd.DataFrame, range_key: str) -> list[dict]:
-    """Largest notable moves in the visible range, spaced apart, in date order."""
-    visible = frame.index[-RANGES[range_key] :]
+def detect_moves(frame: pd.DataFrame, range_key: str, *, days: set[str] | None = None) -> list[dict]:
+    """Largest notable moves in the visible range (or on ``days``), spaced apart, in date order."""
+    if days is not None:
+        visible = frame.index[[idx.strftime("%Y-%m-%d") in days for idx in frame.index]]
+    else:
+        visible = frame.index[-RANGES[range_key] :]
     candidates = candidate_moves(frame)
     candidates = candidates[candidates.index.isin(visible)]
     position = {idx: i for i, idx in enumerate(frame.index)}
@@ -81,9 +109,21 @@ async def chart_payload(ticker: str, range_key: str) -> dict | None:
     frame = await cached_history(ticker)
     if frame is None or frame.empty:
         return None
+    if range_key in INTRADAY_RANGES:
+        bars = await cached_intraday(ticker)
+        if bars is None or bars.empty:
+            return None
+        points = build_intraday_series(bars, INTRADAY_RANGES[range_key])
+        # Daily moves still apply: mark the visible days that were notable moves.
+        moves = detect_moves(frame, range_key, days={p["d"] for p in points})
+        payload = {"ticker": ticker, "range": range_key, "intraday": True, "points": points, "moves": moves}
+        if range_key == "1d" and points:
+            payload["prev_close"] = previous_close(frame, points[0]["d"])
+        return payload
     return {
         "ticker": ticker,
         "range": range_key,
+        "intraday": False,
         "points": build_series(frame, range_key),
         "moves": detect_moves(frame, range_key),
     }
