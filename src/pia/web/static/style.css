@@ -459,6 +459,7 @@ h2 { font-size: 1.2rem; margin-top: 1.75rem; margin-bottom: 0.65rem; }
 
 .chat-user .body { border-left: 3px solid var(--accent); padding-left: 0.75rem; }
 .chat-assistant .body { border-left: 3px solid var(--muted); padding-left: 0.75rem; }
+.chat-assistant.streaming .body { border-left-style: dashed; }
 
 .prose { font-size: 0.98rem; line-height: 1.65; }
 .prose :first-child { margin-top: 0; }

@@ -25,9 +25,8 @@ NEXT_RUNS = {
     "end_of_day": "17:30",
 }
 
-_CONFIDENCE_LEGACY = {"High": "HIGH", "Med": "MEDIUM", "Low": "LOW"}
 # On a skipped (markets closed) run, keep the last real analysis on screen.
-_PRESERVE_ON_SKIP = ("calls", "details", "digest", "signals", "changed")
+_PRESERVE_ON_SKIP = ("calls", "details", "digest", "changed")
 
 
 def monitor_model_label() -> str:
@@ -39,26 +38,6 @@ def monitor_model_label() -> str:
         "vllm": settings.OPENAI_MODEL,
     }.get(provider, settings.OLLAMA_MODEL)
     return f"{provider}:{model}"
-
-
-def _legacy_signals(calls: list[ActionCall]) -> list[dict]:
-    """Pre-v2 'signals' shape still read by the Advisor until it moves to the graph (Phase 4)."""
-    out = []
-    for call in calls:
-        rationale = " · ".join(call.reasons) or "No strong signals"
-        if call.risk:
-            rationale += f"; risk: {call.risk}"
-        out.append(
-            {
-                "ticker": call.ticker,
-                "asset_class": call.asset_class,
-                "signal": call.action,
-                "confidence": _CONFIDENCE_LEGACY[call.confidence],
-                "strength": call.score,
-                "rationale": rationale,
-            }
-        )
-    return out
 
 
 def _details(state: Mapping[str, Any]) -> dict[str, dict]:
@@ -76,7 +55,7 @@ def _details(state: Mapping[str, Any]) -> dict[str, dict]:
 
 
 def monitor_document(state: Mapping[str, Any]) -> dict:
-    """state.json v2: ActionCalls + per-ticker details + digest (+ legacy signals)."""
+    """state.json v2: ActionCalls + per-ticker details + digest."""
     entries = state.get("entries") or load_watchlist()
     calls: list[ActionCall] = state.get("calls") or []
     return {
@@ -94,9 +73,6 @@ def monitor_document(state: Mapping[str, Any]) -> dict:
         "notified": bool(state.get("notified")),
         "changed": dict(state.get("changed") or {}),
         "errors": list(state.get("errors") or []),
-        "signals": _legacy_signals(calls),
-        "suggestions": [],
-        "watchlist_note": None,
     }
 
 

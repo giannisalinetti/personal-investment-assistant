@@ -15,7 +15,6 @@ from pia.investor_preferences import (
     load_preferences,
     save_preferences,
 )
-from pia.nodes.advisor import asks_capital_allocation
 from pia.skills import select_skills
 from pia.tools.allocation_tool import (
     allocate_amounts,
@@ -124,24 +123,24 @@ class PreferencesTests(unittest.TestCase):
                 self.assertIn("USD", block)
 
 
-class CapitalAllocationDetectorTests(unittest.TestCase):
-    def test_detects_distribute_capital(self) -> None:
-        self.assertTrue(asks_capital_allocation("how to distribute a 50000 € investment"))
-        self.assertTrue(asks_capital_allocation("How should I invest €50,000?"))
-
-    def test_ignores_etf_holdings_allocation(self) -> None:
-        self.assertFalse(asks_capital_allocation("What is the sector allocation of VWCE?"))
-
-
 class PortfolioAllocationSkillTests(unittest.TestCase):
     def test_skill_activates_for_capital_question(self) -> None:
         skills = select_skills(
             mode="ask",
             question="how to distribute a 50000 € investment on my watchlist",
             watchlist=[_entry("VWCE.DE"), _entry("QQQ")],
+            allocation=True,  # set by the Advisor router
         )
         names = {s.name for s in skills}
         self.assertIn("portfolio-allocation", names)
+
+    def test_skill_not_activated_without_allocation_route(self) -> None:
+        skills = select_skills(
+            mode="ask",
+            question="What is the sector allocation of VWCE?",
+            watchlist=[_entry("VWCE.DE")],
+        )
+        self.assertNotIn("portfolio-allocation", {s.name for s in skills})
 
 
 if __name__ == "__main__":

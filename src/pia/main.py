@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import logging
 import sys
+from contextlib import AsyncExitStack
 
 from telegram.ext import Application, CommandHandler, ContextTypes
 
 from pia.bot.telegram_handlers import (
+    ADVISOR_KEY,
     ask_command,
     brief_command,
     clear_command,
@@ -17,6 +19,7 @@ from pia.bot.telegram_handlers import (
 )
 from pia.cli import command_parser
 from pia.config import settings
+from pia.graphs.advisor import open_advisor
 from pia.logging_config import configure_logging
 from pia.monitor_scheduler import start_monitor_scheduler, stop_monitor_scheduler
 from pia.tools.telegram_client import telegram_configured
@@ -54,7 +57,13 @@ def build_application() -> Application:
     return application
 
 
+_EXIT_STACK_KEY = "exit_stack"
+
+
 async def _post_init(application: Application) -> None:
+    stack = AsyncExitStack()
+    application.bot_data[ADVISOR_KEY] = await stack.enter_async_context(open_advisor())
+    application.bot_data[_EXIT_STACK_KEY] = stack
     start_monitor_scheduler()
     logger.info(
         "pia-bot ready (Monitor scheduler %s)",
@@ -64,6 +73,8 @@ async def _post_init(application: Application) -> None:
 
 async def _post_shutdown(application: Application) -> None:
     stop_monitor_scheduler()
+    if stack := application.bot_data.pop(_EXIT_STACK_KEY, None):
+        await stack.aclose()
 
 
 async def _log_telegram_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:

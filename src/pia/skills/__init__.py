@@ -84,8 +84,12 @@ def select_skills(
     question: str,
     watchlist: list[WatchlistEntry],
     target_entries: list[WatchlistEntry] | None = None,
+    allocation: bool = False,
 ) -> list[Skill]:
-    """Auto-activate skills from asset class and question intent (Advisor)."""
+    """Auto-activate skills from asset class and question intent (Advisor).
+
+    ``allocation`` comes from the Advisor router (stated-capital positioning question).
+    """
     catalog = discover_skills()
     selected: list[Skill] = []
     seen: set[str] = set()
@@ -121,12 +125,8 @@ def select_skills(
         add("market-technicals")
         add("news-sentiment")
 
-    if mode == "ask":
-        # Avoid circular import: advisor imports skills at module load.
-        from pia.nodes.advisor import asks_capital_allocation
-
-        if asks_capital_allocation(question):
-            add("portfolio-allocation")
+    if mode == "ask" and allocation:
+        add("portfolio-allocation")
 
     return selected
 

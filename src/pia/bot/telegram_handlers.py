@@ -7,10 +7,8 @@ import logging
 from telegram import Update
 from telegram.ext import ContextTypes
 
-from pia.advisor_history import append_exchange, clear_history, load_turns
-from pia.advisor_scan import scan_status_message
 from pia.config import load_watchlist, settings
-from pia.nodes.advisor import advisor_respond, resolve_advisor_targets
+from pia.graphs.advisor import astream_answer, clear
 from pia.render import DISCLAIMER
 from pia.state_persistence import NEXT_RUNS, load_state, stale_state_warning
 from pia.tools.telegram_client import reply_telegram_text, telegram_configured
@@ -18,6 +16,8 @@ from pia.tools.telegram_client import reply_telegram_text, telegram_configured
 logger = logging.getLogger(__name__)
 
 _DISCLAIMER_SHOWN_KEY = "disclaimer_shown"
+# bot_data key for the compiled Advisor graph (opened in main._post_init).
+ADVISOR_KEY = "advisor"
 
 
 def _authorized(update: Update) -> bool:
@@ -29,14 +29,8 @@ def _authorized(update: Update) -> bool:
     return str(update.effective_chat.id) == expected
 
 
-def _history(context: ContextTypes.DEFAULT_TYPE) -> list[dict]:
-    return load_turns()
-
-
-def _chat_id(update: Update) -> str | None:
-    if update.effective_chat is None:
-        return None
-    return str(update.effective_chat.id)
+def _thread_id(update: Update) -> str:
+    return f"telegram:{update.effective_chat.id if update.effective_chat else 'unknown'}"
 
 
 async def _reply_advisor(
@@ -46,41 +40,25 @@ async def _reply_advisor(
     question: str,
     mode: str,
 ) -> None:
+    """First status as a message, then the final answer (no token streaming on Telegram)."""
     if update.message is None:
         return
-    watchlist = load_watchlist()
-    targets, on_demand, scan = await resolve_advisor_targets(
-        question=question,
-        watchlist=watchlist,
-        mode=mode,
-    )
-    if scan_message := scan_status_message(scan):
-        status = f"📊 {scan_message.capitalize()}…"
-    elif on_demand and on_demand.get("tickers"):
-        tickers = ", ".join(on_demand["tickers"])
-        status = f"📊 On-demand analysis for {tickers}…"
-    elif targets:
-        status = f"🧠 Fetching headlines for {', '.join(e.ticker for e in targets)}…"
-    else:
-        status = "🧠 Thinking… this may take a few minutes."
-    await update.message.reply_text(status)
-    state = load_state()
-    history = _history(context)
-    answer = await advisor_respond(
-        question=question,
-        state=state,
-        watchlist=watchlist,
-        history=history,
-        mode=mode,
-        resolved=(targets, on_demand, scan),
-    )
-    user_label = question if mode == "ask" and question else "/brief"
-    append_exchange(
-        user=user_label,
-        assistant=answer,
-        telegram_chat_id=_chat_id(update),
-    )
-    await reply_telegram_text(update.message, answer)
+    graph = context.application.bot_data[ADVISOR_KEY]
+    answer = ""
+    status_sent = False
+    try:
+        async for kind, text in astream_answer(
+            graph, thread_id=_thread_id(update), mode=mode, question=question
+        ):
+            if kind == "status" and not status_sent:
+                await update.message.reply_text(text)
+                status_sent = True
+            elif kind == "done":
+                answer = text
+    except Exception as exc:
+        logger.exception("Telegram advisor failed: %s", exc)
+        answer = f"Advisor request failed ({exc})."
+    await reply_telegram_text(update.message, answer or "No answer.")
 
 
 async def brief_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -133,7 +111,7 @@ async def clear_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         return
     if update.message is None:
         return
-    clear_history(telegram_chat_id=_chat_id(update))
+    await clear(context.application.bot_data[ADVISOR_KEY], _thread_id(update))
     await update.message.reply_text("Conversation history cleared.")
 
 

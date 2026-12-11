@@ -193,6 +193,45 @@
     chat.scrollTop = chat.scrollHeight;
   }
 
+  // Live agent text: one assistant bubble filled by `token` events, replaced on `done`.
+  let liveTurn = null;
+  let liveText = "";
+
+  function appendLiveToken(text) {
+    if (!liveTurn) {
+      appendTurnHtml("assistant", "");
+      liveTurn = chat.lastElementChild.querySelector(".body");
+      liveTurn.parentElement.classList.add("streaming");
+    }
+    liveText += text;
+    liveTurn.innerHTML = plainTurnToHtml(liveText);
+    chat.scrollTop = chat.scrollHeight;
+  }
+
+  function resetLiveTurn() {
+    // The model went on to call tools: drop the partial text, keep the bubble for reuse.
+    liveText = "";
+    if (liveTurn) liveTurn.innerHTML = "";
+  }
+
+  function finishLiveTurn(html) {
+    if (!liveTurn) {
+      appendAssistantTurn(html);
+      return;
+    }
+    liveTurn.innerHTML = html;
+    liveTurn.parentElement.classList.remove("streaming");
+    liveTurn = null;
+    liveText = "";
+    chat.scrollTop = chat.scrollHeight;
+  }
+
+  function dropLiveTurn() {
+    if (liveTurn) liveTurn.parentElement.remove();
+    liveTurn = null;
+    liveText = "";
+  }
+
   function renderThreadFromTurns(turns) {
     chat.innerHTML = "";
     chat.appendChild(chatEmpty);
@@ -312,6 +351,7 @@
     activeSource = source;
 
     source.addEventListener("status", (ev) => {
+      resetLiveTurn();
       try {
         const data = JSON.parse(ev.data);
         showStatus(data.message || "Working…");
@@ -334,7 +374,7 @@
         /* keep fallback */
       }
 
-      appendAssistantTurn(assistantHtml);
+      finishLiveTurn(assistantHtml);
 
       const userHtmlDone = userHtmlForStream(currentStream?.mode, currentStream?.question);
       persistActiveDraft(userHtmlDone, assistantHtml, { pending: null, mode: "active" });
@@ -357,7 +397,16 @@
       })();
     });
 
+    source.addEventListener("token", (ev) => {
+      try {
+        appendLiveToken(JSON.parse(ev.data).text || "");
+      } catch (_) {
+        /* ignore malformed chunk */
+      }
+    });
+
     source.addEventListener("error", (ev) => {
+      dropLiveTurn();
       let message = "Advisor request failed.";
       if (ev.data) {
         try {
@@ -375,6 +424,7 @@
 
     source.onerror = () => {
       if (activeSource !== source) return;
+      dropLiveTurn();
       source.close();
       activeSource = null;
       setBusy(false);

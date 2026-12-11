@@ -1,11 +1,11 @@
-"""Broad indicator scans for comparative Advisor questions."""
+"""Indicator scans (RSI / MACD / EMA spread) across the watchlist or a reference universe.
+
+Backs the Advisor's scan_indicators tool."""
 
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
-import re
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -18,44 +18,14 @@ from pia.tools.yfinance_tool import fetch_ohlcv
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_SCAN_UNIVERSE_PATH = PROJECT_ROOT / "data" / "advisor_scan_universe.yaml"
 
-_COMPARATIVE_HINTS = re.compile(
-    r"\b("
-    r"highest|lowest|higher|lower|greater|less|most|least|"
-    r"compare|comparison|versus|rank|which|best|worst|top|bottom"
-    r")\b",
-    re.IGNORECASE,
-)
-_INDICATOR_HINTS = re.compile(
-    r"\b(rsi|macd|ema|bollinger|indicator|overbought|oversold)\b",
-    re.IGNORECASE,
-)
-_BROAD_SCOPE_HINTS = re.compile(
-    r"\b(overall|entire|market.?wide|any ticker|all stocks|broad|whole market|globally)\b",
-    re.IGNORECASE,
-)
-_WATCHLIST_SCOPE_HINTS = re.compile(
-    r"\b(my watchlist|my stocks|watchlist|monitored|my portfolio)\b",
-    re.IGNORECASE,
-)
-_HIGH_DIRECTION = re.compile(
-    r"\b(highest|higher|greater|most|high(est)?|top|max|overbought)\b",
-    re.IGNORECASE,
-)
-_LOW_DIRECTION = re.compile(
-    r"\b(lowest|lower|less|least|low(est)?|bottom|min|oversold)\b",
-    re.IGNORECASE,
-)
-_SECTOR_PATTERNS: dict[str, re.Pattern[str]] = {
-    "tech": re.compile(r"\b(tech|technology|software|semiconductor|semis|chip)\b", re.IGNORECASE),
-    "energy": re.compile(r"\b(energy|oil|gas|petroleum)\b", re.IGNORECASE),
-    "finance": re.compile(r"\b(finance|financial|bank|banking)\b", re.IGNORECASE),
-    "healthcare": re.compile(
-        r"\b(healthcare|health care|pharma|pharmaceutical|biotech)\b",
-        re.IGNORECASE,
-    ),
+# metric key (tool argument) -> (frame column / derived metric, label)
+METRICS: dict[str, tuple[str, str]] = {
+    "rsi": ("rsi_14", "RSI (14)"),
+    "macd": ("macd_hist", "MACD histogram"),
+    "ema_spread": ("ema_spread_pct", "EMA 20/50 spread %"),
 }
+SCOPES = ("watchlist", "sector", "broad")
 
 
 @dataclass(frozen=True)
@@ -105,49 +75,6 @@ class IndicatorScanResult:
             ),
         }
 
-    def exact_answer_block(self) -> str:
-        direction_word = "Highest" if self.direction == "highest" else "Lowest"
-        lines = [
-            "📊 Indicator scan",
-            f"Universe: {self.universe_label} ({self.universe_size} tickers, {self.scanned} with data)",
-            f"{direction_word} {self.metric_label}: {self.leader.ticker} — {self.leader.value:.1f}",
-        ]
-        if self.trailing and self.trailing.ticker != self.leader.ticker:
-            opposite = "Lowest" if self.direction == "highest" else "Highest"
-            lines.append(
-                f"{opposite} {self.metric_label}: {self.trailing.ticker} — {self.trailing.value:.1f}"
-            )
-        if len(self.ranking) > 1:
-            top = ", ".join(f"{row.ticker} {row.value:.1f}" for row in self.ranking[:5])
-            lines.append(f"Top 5 by {self.metric_label}: {top}")
-        if self.errors:
-            lines.append(f"Fetch errors: {len(self.errors)} tickers skipped")
-        lines.append(
-            "Scope: reference universe in data/advisor_scan_universe.yaml "
-            "(expand file to widen coverage; not every listed equity worldwide)."
-        )
-        return "\n".join(lines)
-
-
-def is_indicator_scan_question(question: str) -> bool:
-    if not question.strip() or not settings.ADVISOR_SCAN_ENABLED:
-        return False
-    return bool(_COMPARATIVE_HINTS.search(question) and _INDICATOR_HINTS.search(question))
-
-
-def _scan_direction(question: str) -> str:
-    if _LOW_DIRECTION.search(question) and not _HIGH_DIRECTION.search(question):
-        return "lowest"
-    return "highest"
-
-
-def _scan_metric(question: str) -> tuple[str, str]:
-    if re.search(r"\bmacd\b", question, re.IGNORECASE):
-        return "macd_hist", "MACD histogram"
-    if re.search(r"\bema\b", question, re.IGNORECASE):
-        return "ema_spread_pct", "EMA 20/50 spread %"
-    return "rsi_14", "RSI (14)"
-
 
 @lru_cache
 def _load_universe_document() -> dict:
@@ -164,41 +91,32 @@ def _load_universe_document() -> dict:
     return document
 
 
-def resolve_scan_universe(question: str, watchlist: list[WatchlistEntry]) -> tuple[list[str], str]:
+def resolve_scan_universe(
+    watchlist: list[WatchlistEntry],
+    *,
+    scope: str = "broad",
+    sector: str | None = None,
+) -> tuple[list[str], str]:
+    """Tickers to scan and a label: the watchlist, one sector subset, or the broad universe."""
     document = _load_universe_document()
-    all_tickers = {
-        str(ticker).strip().upper() for ticker in document.get("tickers", []) if str(ticker).strip()
-    }
-    all_tickers.update(entry.ticker.upper() for entry in watchlist)
+    if scope == "watchlist":
+        return _cap_tickers([entry.ticker.upper() for entry in watchlist]), "watchlist"
 
-    if _WATCHLIST_SCOPE_HINTS.search(question):
-        tickers = [entry.ticker.upper() for entry in watchlist]
-        return _cap_tickers(tickers), "watchlist"
+    sectors = document.get("sectors", {}) if isinstance(document.get("sectors"), dict) else {}
+    key = (sector or "").strip().lower()
+    if scope == "sector" and key in sectors:
+        tickers = {str(t).strip().upper() for t in sectors[key] if str(t).strip()}
+        tickers.update(entry.ticker.upper() for entry in watchlist)
+        return _cap_tickers(sorted(tickers)), f"{key} sector subset"
 
-    if _BROAD_SCOPE_HINTS.search(question) or not _matched_sector(question, document):
-        return _cap_tickers(sorted(all_tickers)), "reference universe (broad)"
-
-    sector = _matched_sector(question, document)
-    if sector:
-        sector_tickers = {
-            str(ticker).strip().upper()
-            for ticker in document.get("sectors", {}).get(sector, [])
-            if str(ticker).strip()
-        }
-        sector_tickers.update(entry.ticker.upper() for entry in watchlist)
-        return _cap_tickers(sorted(sector_tickers)), f"{sector} sector subset"
-
-    return _cap_tickers(sorted(all_tickers)), "reference universe (broad)"
+    tickers = {str(t).strip().upper() for t in document.get("tickers", []) if str(t).strip()}
+    tickers.update(entry.ticker.upper() for entry in watchlist)
+    return _cap_tickers(sorted(tickers)), "reference universe (broad)"
 
 
-def _matched_sector(question: str, document: dict) -> str | None:
-    sectors = document.get("sectors", {})
-    if not isinstance(sectors, dict):
-        return None
-    for name, pattern in _SECTOR_PATTERNS.items():
-        if name in sectors and pattern.search(question):
-            return name
-    return None
+def available_sectors() -> list[str]:
+    sectors = _load_universe_document().get("sectors", {})
+    return sorted(sectors) if isinstance(sectors, dict) else []
 
 
 def _cap_tickers(tickers: list[str]) -> list[str]:
@@ -249,15 +167,17 @@ async def _scan_one_ticker(
 
 
 async def run_indicator_scan(
-    question: str,
     watchlist: list[WatchlistEntry],
+    *,
+    metric: str = "rsi",
+    direction: str = "highest",
+    scope: str = "broad",
+    sector: str | None = None,
 ) -> IndicatorScanResult | None:
-    if not is_indicator_scan_question(question):
-        return None
-
-    metric, metric_label = _scan_metric(question)
-    direction = _scan_direction(question)
-    tickers, universe_label = resolve_scan_universe(question, watchlist)
+    """Compute ``metric`` for every ticker in scope and rank them (None when nothing scanned)."""
+    metric, metric_label = METRICS.get(metric, METRICS["rsi"])
+    direction = "lowest" if direction == "lowest" else "highest"
+    tickers, universe_label = resolve_scan_universe(watchlist, scope=scope, sector=sector)
     if not tickers:
         return None
 
@@ -300,15 +220,3 @@ async def run_indicator_scan(
         scanned=len(rows),
         errors=tuple(errors),
     )
-
-
-def format_scan_block(scan: IndicatorScanResult | None) -> str:
-    if scan is None:
-        return "No indicator scan was run for this question."
-    return json.dumps(scan.to_prompt_dict(), indent=2, ensure_ascii=False)
-
-
-def scan_status_message(scan: IndicatorScanResult | None) -> str | None:
-    if scan is None:
-        return None
-    return f"scanning {scan.metric_label} across {scan.universe_size} tickers ({scan.universe_label})"

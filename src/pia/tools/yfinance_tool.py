@@ -5,13 +5,11 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from datetime import UTC, datetime
 
 import pandas as pd
 import yfinance as yf
 
 from pia.config import PROJECT_ROOT
-from pia.tools.risk_metrics import compute_risk_metrics
 
 logger = logging.getLogger(__name__)
 
@@ -191,27 +189,6 @@ async def fetch_ohlcv(
     return None
 
 
-def latest_close(frame: pd.DataFrame) -> float:
-    """Return the most recent closing price."""
-    return float(frame["close"].iloc[-1])
-
-
-def ytd_return_pct(frame: pd.DataFrame) -> float | None:
-    """Compute year-to-date return percentage from daily OHLCV."""
-    if frame.empty:
-        return None
-    latest_ts = frame.index[-1]
-    year = latest_ts.year if hasattr(latest_ts, "year") else datetime.now().year
-    year_frame = frame[frame.index.year == year] if hasattr(frame.index, "year") else frame
-    if year_frame.empty:
-        return None
-    start_close = float(year_frame["close"].iloc[0])
-    end_close = float(year_frame["close"].iloc[-1])
-    if start_close == 0:
-        return None
-    return ((end_close - start_close) / start_close) * 100.0
-
-
 async def validate_ticker(ticker: str) -> bool:
     """Return True if yfinance can resolve the symbol (lightweight check)."""
     try:
@@ -227,34 +204,3 @@ def _validate_ticker_sync(ticker: str) -> bool:
         if not history.empty:
             return True
     return False
-
-
-def snapshot_market_row(frame: pd.DataFrame, ticker: str) -> dict:
-    """Serialize latest OHLCV row for AgentState."""
-    latest = frame.iloc[-1]
-    index_value = frame.index[-1]
-    if isinstance(index_value, datetime):
-        as_of = index_value.astimezone(UTC).isoformat()
-    else:
-        as_of = str(index_value)
-
-    risk = compute_risk_metrics(
-        frame["close"],
-        window=DEFAULT_PERIOD,
-        benchmark=None,
-    )
-
-    return {
-        "ticker": ticker,
-        "as_of": as_of,
-        "open": float(latest["open"]),
-        "high": float(latest["high"]),
-        "low": float(latest["low"]),
-        "close": float(latest["close"]),
-        "volume": float(latest["volume"]),
-        "candles": len(frame),
-        "ytd_return_pct": ytd_return_pct(frame),
-        "std_dev_ann_pct": risk.get("std_dev_ann_pct"),
-        "max_drawdown_pct": risk.get("max_drawdown_pct"),
-        "risk_window": DEFAULT_PERIOD,
-    }

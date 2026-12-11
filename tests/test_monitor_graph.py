@@ -100,15 +100,7 @@ async def test_manual_run_sends_full_digest_and_persists(h):
     assert doc["version"] == 2 and doc["notified"] is True
     assert [c["ticker"] for c in doc["calls"]] == ["ASML", "AAPL", "VWCE.DE"]
     assert doc["details"]["ASML"]["technical"]["rsi"] == 31
-    # Legacy shape kept for the current Advisor.
-    assert doc["signals"][0] == {
-        "ticker": "ASML",
-        "asset_class": "stock",
-        "signal": "BUY",
-        "confidence": "HIGH",
-        "strength": doc["calls"][0]["score"],
-        "rationale": " · ".join(doc["calls"][0]["reasons"]),
-    }
+    assert "signals" not in doc  # legacy Advisor shape dropped in Phase 4
 
 
 async def test_scheduled_runs_only_send_changes(h):

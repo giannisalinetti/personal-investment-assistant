@@ -220,7 +220,8 @@ def build_monitor_graph():
     builder.add_edge("diff", "notify")
     builder.add_edge("notify", "persist")
     builder.add_edge("persist", END)
-    return builder.compile()
+    # Never inherit a caller's checkpointer (e.g. when run inside the Advisor graph).
+    return builder.compile(checkpointer=False)
 
 
 monitor_graph = build_monitor_graph()
