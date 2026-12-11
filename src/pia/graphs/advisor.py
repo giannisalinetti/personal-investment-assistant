@@ -462,20 +462,36 @@ async def agent_node(state: AdvisorState) -> dict:
         HumanMessage(question),
         *scratch,
     ]
-    llm = get_advisor_llm()
-    with start_span("pia.advisor.agent", attributes={"pia.advisor.round": rounds + 1}):
-        if rounds >= MAX_TOOL_ROUNDS:
-            prompt.append(HumanMessage("Tool budget exhausted: answer now with what you have."))
-            response = await llm.ainvoke(prompt)
-        else:
-            try:
-                response = await llm.bind_tools(TOOLS).ainvoke(prompt)
-            except NotImplementedError:
-                logger.warning("Advisor model has no tool calling; plain answer")
+    try:
+        llm = get_advisor_llm()
+        with start_span("pia.advisor.agent", attributes={"pia.advisor.round": rounds + 1}):
+            if rounds >= MAX_TOOL_ROUNDS:
+                prompt.append(HumanMessage("Tool budget exhausted: answer now with what you have."))
                 response = await llm.ainvoke(prompt)
+            else:
+                try:
+                    response = await llm.bind_tools(TOOLS).ainvoke(prompt)
+                except NotImplementedError:
+                    logger.warning("Advisor model has no tool calling; plain answer")
+                    response = await llm.ainvoke(prompt)
+    except Exception as exc:  # provider down, quota, bad key: answer instead of crashing the turn
+        logger.exception("Advisor model call failed")
+        response = AIMessage(
+            f"The Advisor model is unavailable ({_short_error(exc)}). Check the LLM provider settings."
+        )
     if not isinstance(response, AIMessage):
         response = AIMessage(text_of(getattr(response, "content", response)))
     return {"scratch": [response]}
+
+
+def _short_error(exc: Exception) -> str:
+    """One readable line from provider errors (Anthropic/OpenAI put it under error.message)."""
+    body = getattr(exc, "body", None)
+    if isinstance(body, dict):
+        message = (body.get("error") or {}).get("message") or body.get("message")
+        if message:
+            return str(message)
+    return _clip(str(exc) or type(exc).__name__, 200)
 
 
 def after_agent(state: AdvisorState) -> str:

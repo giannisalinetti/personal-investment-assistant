@@ -314,3 +314,11 @@ async def test_subgraphs_do_not_inherit_the_advisor_checkpointer(h, monkeypatch,
     answer = await _ask(h, "Why did Micron move?")
     assert answer.startswith("MU +5.0% on Thu 30 Jul 2026")
     assert "no headline clearly explains" in answer
+
+
+async def test_model_failure_becomes_an_answer(h):
+    h.fake.structured = [RuntimeError("router down")]
+    with mock.patch.object(h.fake, "_next", side_effect=RuntimeError("credit balance is too low")):
+        answer = await _ask(h, "Anything?")
+    assert answer.startswith("The Advisor model is unavailable (credit balance is too low).")
+    assert [t["role"] for t in await advisor.history(h.graph, "t")] == ["user", "assistant"]
