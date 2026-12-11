@@ -18,7 +18,7 @@ Compute from yfinance daily closes (same family as performance tools). No new da
 
 ## Tool (Advisor)
 
-**Module:** [`src/tools/risk_tool.py`](../../src/tools/risk_tool.py) (+ helpers in [`risk_metrics.py`](../../src/tools/risk_metrics.py))
+**Module:** [`src/pia/tools/risk_tool.py`](../../src/pia/tools/risk_tool.py) (+ helpers in [`risk_metrics.py`](../../src/pia/tools/risk_metrics.py))
 
 ```text
 get_risk(ticker: str, period: str = "1y", benchmark: str | None = None) -> JSON

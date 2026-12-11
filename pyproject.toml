@@ -35,17 +35,68 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src"]
-
-[tool.hatch.build.targets.wheel.force-include]
-"src/web/templates" = "src/web/templates"
-"src/web/static" = "src/web/static"
+packages = ["src/pia"]
 
 [project.scripts]
-pia-spike = "src.run_market_spike:main"
-pia-graph = "src.run_graph:main"
-pia-run = "src.run_once:main"
-pia-console = "src.console:main"
-pia-advisor = "src.run_advisor:main"
-pia-bot = "src.main:main"
-pia-web = "src.web.app:main"
+pia-spike = "pia.run_market_spike:main"
+pia-graph = "pia.run_graph:main"
+pia-run = "pia.run_once:main"
+pia-console = "pia.console:main"
+pia-advisor = "pia.run_advisor:main"
+pia-bot = "pia.main:main"
+pia-web = "pia.web.app:main"
+
+[dependency-groups]
+dev = [
+    "mypy>=1.15",
+    "pytest>=8.3",
+    "pytest-asyncio>=0.25",
+    "ruff>=0.11",
+    "types-pyyaml",
+]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "ASYNC", "RUF"]
+ignore = [
+    "E501",    # long strings/prompts; formatter handles code
+    "B008",    # FastAPI Body()/Depends() defaults are idiomatic
+    "SIM108",  # ternaries are not always clearer
+    "RUF001",  # ambiguous unicode (intentional em dashes / arrows in UI text)
+    "RUF002",
+    "RUF003",
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["pia"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+filterwarnings = ["ignore::DeprecationWarning:pandas_ta.*"]
+
+[tool.mypy]
+python_version = "3.12"
+packages = ["pia"]
+mypy_path = "src"
+ignore_missing_imports = true
+check_untyped_defs = true
+warn_unused_ignores = true
+
+# Legacy modules slated for removal/rewrite in the v2 plan (Advisor/Monitor graphs,
+# single CLI, init_chat_model, pandas-ta removal). Drop entries as they are replaced.
+[[tool.mypy.overrides]]
+module = [
+    "pia.console",
+    "pia.llm",
+    "pia.nodes.*",
+    "pia.run_graph",
+    "pia.run_market_spike",
+    "pia.run_once",
+    "pia.tools.indicators",
+]
+ignore_errors = true

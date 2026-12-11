@@ -8,7 +8,7 @@ Questions like “best performing ETF last week” need **period returns**. Advi
 
 ## Tools (shipped)
 
-**Module:** [`src/tools/performance_tool.py`](../../src/tools/performance_tool.py)
+**Module:** [`src/pia/tools/performance_tool.py`](../../src/pia/tools/performance_tool.py)
 
 ```text
 get_performance(ticker: str, period: str = "1wk") -> JSON

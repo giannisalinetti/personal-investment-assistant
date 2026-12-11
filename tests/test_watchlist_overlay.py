@@ -8,8 +8,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from src.config import WatchlistEntry
-from src.watchlist_overlay import (
+from pia.config import WatchlistEntry
+from pia.watchlist_overlay import (
     clear_class_override,
     load_overlay_raw,
     merge_watchlists,
@@ -25,8 +25,8 @@ class WatchlistOverlayTests(unittest.TestCase):
         self.data_dir = Path(self._tmpdir.name)
         self.overlay = self.data_dir / "watchlists_override.json"
         self.patchers = [
-            mock.patch("src.watchlist_overlay.DATA_DIR", self.data_dir),
-            mock.patch("src.watchlist_overlay.OVERLAY_PATH", self.overlay),
+            mock.patch("pia.watchlist_overlay.DATA_DIR", self.data_dir),
+            mock.patch("pia.watchlist_overlay.OVERLAY_PATH", self.overlay),
         ]
         for p in self.patchers:
             p.start()
@@ -86,15 +86,15 @@ class WatchlistOverlayTests(unittest.TestCase):
             WatchlistEntry(ticker="GLD", name="Old Gold", asset_class="etc"),
         ]
         with (
-            mock.patch("src.watchlist_overlay.load_yaml_defaults", return_value=defaults),
+            mock.patch("pia.watchlist_overlay.load_yaml_defaults", return_value=defaults),
             mock.patch(
-                "src.watchlist_overlay.load_overlay_raw",
+                "pia.watchlist_overlay.load_overlay_raw",
                 return_value={"etc": [{"ticker": "4GLD.DE", "name": "Gold"}]},
             ),
         ):
-            from src.watchlist_overlay import load_overlay_raw as lor
-            from src.watchlist_overlay import load_yaml_defaults as lyd
-            from src.watchlist_overlay import merge_watchlists as mw
+            from pia.watchlist_overlay import load_overlay_raw as lor
+            from pia.watchlist_overlay import load_yaml_defaults as lyd
+            from pia.watchlist_overlay import merge_watchlists as mw
 
             merged = mw(lyd(), lor())
         self.assertEqual([e.ticker for e in merged if e.asset_class == "etc"], ["4GLD.DE"])
@@ -108,8 +108,8 @@ class WatchlistResetApiTests(unittest.TestCase):
         self.data_dir = Path(self._tmpdir.name)
         self.overlay = self.data_dir / "watchlists_override.json"
         self.patchers = [
-            mock.patch("src.watchlist_overlay.DATA_DIR", self.data_dir),
-            mock.patch("src.watchlist_overlay.OVERLAY_PATH", self.overlay),
+            mock.patch("pia.watchlist_overlay.DATA_DIR", self.data_dir),
+            mock.patch("pia.watchlist_overlay.OVERLAY_PATH", self.overlay),
         ]
         for p in self.patchers:
             p.start()
@@ -118,7 +118,7 @@ class WatchlistResetApiTests(unittest.TestCase):
     def test_reset_one_class_keeps_other_overrides(self) -> None:
         from fastapi.testclient import TestClient
 
-        from src.web.app import create_app
+        from pia.web.app import create_app
 
         set_class_override(
             "stock",

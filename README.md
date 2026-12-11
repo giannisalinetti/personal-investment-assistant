@@ -106,6 +106,7 @@ open -a Ollama
 ollama pull qwen3:8b   # same model as OLLAMA_MODEL — PIA does not pull it
 uv run pia-web         # http://127.0.0.1:8765
 # optional: uv run pia-bot | pia-run | pia-graph | pia-console | pia-advisor
+make check             # ruff + mypy + pytest (dev group installed by uv sync)
 ```
 
 ## Documentation
@@ -139,7 +140,7 @@ Use a cloud Claude model for everything:
 ```bash
 PIA_LLM_PROVIDER=anthropic
 ANTHROPIC_API_KEY=sk-ant-...          # from console.anthropic.com
-ANTHROPIC_MODEL=claude-sonnet-4-20250514
+ANTHROPIC_MODEL=claude-sonnet-5-5
 ```
 
 Or keep Monitor cheap/local and use Anthropic only for Advisor:
@@ -150,7 +151,7 @@ PIA_LLM_MONITOR_PROVIDER=ollama
 PIA_LLM_ADVISOR_PROVIDER=anthropic
 OLLAMA_MODEL=qwen3:8b                 # still needed for Monitor
 ANTHROPIC_API_KEY=sk-ant-...
-ANTHROPIC_MODEL=claude-sonnet-4-20250514
+ANTHROPIC_MODEL=claude-sonnet-5-5
 ```
 
 Compose still needs a reachable `OLLAMA_BASE_URL` if Monitor (or either side) uses Ollama. With `PIA_LLM_PROVIDER=anthropic` alone, host Ollama is optional.

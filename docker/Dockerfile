@@ -1,5 +1,6 @@
 # PIA CPU image — multi-stage uv build, non-root runtime
-# Editable install keeps src/ at /app so PROJECT_ROOT (watchlists, data, skills) is correct.
+# Editable install keeps the repo layout at /app so PROJECT_ROOT (watchlists, data, skills) resolves
+# from src/pia/config.py (set PIA_HOME to override).
 FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim AS builder
 
 WORKDIR /app

@@ -19,8 +19,8 @@ No broker holdings import in v1. No refusal wall — enable and ground.
 
 ## Modules
 
-- [`src/investor_preferences.py`](../../src/investor_preferences.py)
-- [`src/tools/allocation_tool.py`](../../src/tools/allocation_tool.py)
+- [`src/pia/investor_preferences.py`](../../src/pia/investor_preferences.py)
+- [`src/pia/tools/allocation_tool.py`](../../src/pia/tools/allocation_tool.py)
 - Skill [`.agents/skills/portfolio-allocation/SKILL.md`](../../.agents/skills/portfolio-allocation/SKILL.md)
 
 ## Non-goals (v1)

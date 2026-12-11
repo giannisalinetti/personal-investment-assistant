@@ -158,7 +158,7 @@ Cloud mode sends watchlist tickers, signals, and headlines to the provider.
 
 ### Default: in-process APScheduler
 
-With `PIA_MONITOR_SCHEDULER=true` (default on `pia-web`), Monitor runs at **08:00 / 13:00 / 17:30** in `TIMEZONE` via [`src/monitor_scheduler.py`](../src/monitor_scheduler.py). Default Compose sets `PIA_MONITOR_SCHEDULER=false` on `pia-bot` so only one process owns the schedule. `pia-run` also starts once on `up` for an immediate Monitor pass.
+With `PIA_MONITOR_SCHEDULER=true` (default on `pia-web`), Monitor runs at **08:00 / 13:00 / 17:30** in `TIMEZONE` via [`src/pia/monitor_scheduler.py`](../src/pia/monitor_scheduler.py). Default Compose sets `PIA_MONITOR_SCHEDULER=false` on `pia-bot` so only one process owns the schedule. `pia-run` also starts once on `up` for an immediate Monitor pass.
 
 - Dashboard **Refresh Monitor** → `POST /api/monitor/run` (manual, locked)
 - No Docker socket or Ofelia required

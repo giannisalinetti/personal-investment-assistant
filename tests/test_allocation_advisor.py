@@ -8,16 +8,16 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from src.config import WatchlistEntry
-from src.investor_preferences import (
+from pia.config import WatchlistEntry
+from pia.investor_preferences import (
     default_preferences,
     format_preferences_block,
     load_preferences,
     save_preferences,
 )
-from src.nodes.advisor import asks_capital_allocation
-from src.skills import select_skills
-from src.tools.allocation_tool import (
+from pia.nodes.advisor import asks_capital_allocation
+from pia.skills import select_skills
+from pia.tools.allocation_tool import (
     allocate_amounts,
     compute_allocation,
     compute_allocation_payload,
@@ -99,12 +99,12 @@ class PreferencesTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "investor_preferences.json"
             with (
-                mock.patch("src.investor_preferences.PREFERENCES_PATH", path),
+                mock.patch("pia.investor_preferences.PREFERENCES_PATH", path),
                 mock.patch(
-                    "src.investor_preferences.PREFERENCES_TMP_PATH",
+                    "pia.investor_preferences.PREFERENCES_TMP_PATH",
                     Path(tmp) / "investor_preferences.json.tmp",
                 ),
-                mock.patch("src.investor_preferences.DATA_DIR", Path(tmp)),
+                mock.patch("pia.investor_preferences.DATA_DIR", Path(tmp)),
             ):
                 saved = save_preferences(
                     {
@@ -126,15 +126,11 @@ class PreferencesTests(unittest.TestCase):
 
 class CapitalAllocationDetectorTests(unittest.TestCase):
     def test_detects_distribute_capital(self) -> None:
-        self.assertTrue(
-            asks_capital_allocation("how to distribute a 50000 € investment")
-        )
+        self.assertTrue(asks_capital_allocation("how to distribute a 50000 € investment"))
         self.assertTrue(asks_capital_allocation("How should I invest €50,000?"))
 
     def test_ignores_etf_holdings_allocation(self) -> None:
-        self.assertFalse(
-            asks_capital_allocation("What is the sector allocation of VWCE?")
-        )
+        self.assertFalse(asks_capital_allocation("What is the sector allocation of VWCE?"))
 
 
 class PortfolioAllocationSkillTests(unittest.TestCase):
