@@ -1,4 +1,4 @@
-/** Price chart for the dashboard detail row: close + EMA 50/200, target/stop reference lines. */
+/** Price chart for the dashboard detail row: close + EMA 50/200, target/stop lines, notable moves. */
 (function () {
   const RANGES = [
     ["1m", "1M"],
@@ -14,8 +14,10 @@
   const SYMBOLS = { EUR: "€", USD: "$", GBP: "£", JPY: "¥" };
   const HEIGHT = 240;
   const PAD = { top: 12, right: 92, bottom: 26, left: 52 };
-  const cache = new Map(); // `${ticker}|${range}` -> Promise<payload>
+  const cache = new Map(); // request path -> Promise<payload>
   const selectedRange = new Map(); // ticker -> range key
+  const selectedMove = new Map(); // ticker -> move day (YYYY-MM-DD)
+  const SNAP_SESSIONS = 2; // crosshair snaps to a move within this many sessions
 
   function esc(text) {
     const div = document.createElement("div");
@@ -34,22 +36,83 @@
     return symbol ? `${symbol}${amount}` : `${amount} ${currency || ""}`.trim();
   }
 
-  function load(ticker, range) {
-    const key = `${ticker}|${range}`;
-    if (!cache.has(key)) {
-      const query = window.piaTokenQuery?.() || "";
-      const sep = query ? "&" : "?";
-      const promise = fetch(`/api/chart/${encodeURIComponent(ticker)}${query}${sep}range=${range}`, {
-        headers: window.piaAuthHeaders?.() || {},
-      }).then(async (res) => {
+  function getJson(path, params) {
+    const query = new URLSearchParams(params || {});
+    const token = new URLSearchParams((window.piaTokenQuery?.() || "").replace(/^\?/, ""));
+    for (const [k, v] of token) query.set(k, v);
+    const url = query.toString() ? `${path}?${query}` : path;
+    if (!cache.has(url)) {
+      const promise = fetch(url, { headers: window.piaAuthHeaders?.() || {} }).then(async (res) => {
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.detail || `Chart unavailable (HTTP ${res.status})`);
+        if (!res.ok) throw new Error(data.detail || `Unavailable (HTTP ${res.status})`);
         return data;
       });
-      promise.catch(() => cache.delete(key)); // allow retry after an error
-      cache.set(key, promise);
+      promise.catch(() => cache.delete(url)); // allow retry after an error
+      cache.set(url, promise);
     }
-    return cache.get(key);
+    return cache.get(url);
+  }
+
+  const load = (ticker, range) => getJson(`/api/chart/${encodeURIComponent(ticker)}`, { range });
+  const loadMove = (ticker, day) =>
+    getJson(`/api/chart/${encodeURIComponent(ticker)}/moves/${encodeURIComponent(day)}`);
+
+  function pct(value) {
+    if (value == null) return "—";
+    return `${value > 0 ? "+" : ""}${Number(value).toFixed(1)}%`;
+  }
+
+  function longDate(iso) {
+    return new Date(iso + "T00:00:00").toLocaleDateString(undefined, {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    });
+  }
+
+  function renderMovePanel(panel, ticker, move) {
+    panel.hidden = false;
+    panel.innerHTML = `<p class="muted">Looking up news around ${esc(longDate(move.d))}…</p>`;
+    loadMove(ticker, move.d)
+      .then((m) => {
+        if (!panel.isConnected || selectedMove.get(ticker) !== move.d) return;
+        const tags = [];
+        if (m.market) {
+          tags.push(`Market (${esc(m.market.name)}) ${pct(m.market.pct)} → ${esc(m.market.label)}`);
+        }
+        if (m.earnings) tags.push("Earnings news");
+        let driver;
+        if (m.driver_status === "ok") {
+          driver = `<p class="move-driver"><span class="label muted">Likely driver</span> ${esc(m.driver)}</p>`;
+        } else if (m.driver_status === "none") {
+          driver = `<p class="move-driver muted">No clear catalyst in the news around this date.</p>`;
+        } else {
+          driver = `<p class="move-driver muted">Summary unavailable (LLM offline) — related headlines below.</p>`;
+        }
+        const headlines = (m.headlines || [])
+          .map((h) => {
+            const title = esc(h.title || "");
+            const link = h.link
+              ? `<a href="${esc(h.link)}" target="_blank" rel="noopener noreferrer">${title}</a>`
+              : title;
+            const when = h.published ? ` · ${esc(new Date(h.published).toLocaleDateString())}` : "";
+            return `<li>${link} <span class="muted">— ${esc(h.source || "")}${when}</span></li>`;
+          })
+          .join("");
+        panel.innerHTML = `<div class="move-head">
+            <strong>${esc(longDate(m.day))}</strong>
+            <span class="move-pct ${m.pct >= 0 ? "up" : "down"}">${m.pct >= 0 ? "▲" : "▼"} ${pct(m.pct)}</span>
+            <button type="button" class="move-close" aria-label="Close">×</button>
+          </div>
+          ${tags.length ? `<p class="muted move-tags">${tags.join(" · ")}</p>` : ""}
+          ${driver}
+          ${headlines ? `<ul class="move-headlines">${headlines}</ul>` : `<p class="muted">No headlines found for these sessions.</p>`}
+          <p class="muted move-note">News timing correlates with the move; it does not prove the cause.</p>`;
+      })
+      .catch((err) => {
+        if (panel.isConnected) panel.innerHTML = `<p class="muted">${esc(err.message)}</p>`;
+      });
   }
 
   /** ~n "nice" ticks covering [min, max]. */
@@ -134,6 +197,20 @@
     }
     const last = points.length - 1;
     svg += `<circle class="dot s1" cx="${x(last)}" cy="${y(points[last].c)}" r="4"/>`;
+    // Notable-move markers: shape carries direction (▲ up, ▼ down), drawn on the close line.
+    const moves = payload.moves || [];
+    const moveAt = new Map(); // point index -> move
+    for (const m of moves) {
+      const i = points.findIndex((p) => p.d === m.d);
+      if (i < 0) continue;
+      moveAt.set(i, m);
+      const cx = x(i);
+      const cy = y(points[i].c);
+      const tri = m.pct >= 0
+        ? `${cx},${cy - 11} ${cx - 5},${cy - 3} ${cx + 5},${cy - 3}`
+        : `${cx},${cy + 11} ${cx - 5},${cy + 3} ${cx + 5},${cy + 3}`;
+      svg += `<polygon class="move-marker${selectedMove.get(payload.ticker) === m.d ? " selected" : ""}" points="${tri}"/>`;
+    }
     // Crosshair layer
     svg += `<g class="cross" display="none"><line class="cross-line" y1="${PAD.top}" y2="${PAD.top + ih}"/>`;
     for (const s of SERIES) svg += `<circle class="dot ${s.cls}" data-key="${s.key}" r="4"/>`;
@@ -141,13 +218,21 @@
 
     const plot = host.querySelector(".chart-plot");
     plot.innerHTML = `<svg viewBox="0 0 ${width} ${HEIGHT}" width="100%" height="${HEIGHT}" tabindex="0" role="img"
-        aria-label="${esc(payload.ticker)} daily close with EMA 50 and EMA 200 — use arrow keys to inspect">${svg}</svg>
+        aria-label="${esc(payload.ticker)} daily close with EMA 50 and EMA 200 — arrow keys to inspect, Enter on a marked move for news">${svg}</svg>
       <div class="chart-tip" hidden></div>`;
 
     const svgEl = plot.querySelector("svg");
     const cross = svgEl.querySelector(".cross");
     const tip = plot.querySelector(".chart-tip");
     let current = null;
+
+    function snap(i) {
+      let best = null;
+      for (const j of moveAt.keys()) {
+        if (Math.abs(j - i) <= SNAP_SESSIONS && (best == null || Math.abs(j - i) < Math.abs(best - i))) best = j;
+      }
+      return best == null ? i : best;
+    }
 
     function show(i) {
       current = Math.max(0, Math.min(last, i));
@@ -169,7 +254,10 @@
         (s) => `<div><span class="swatch ${s.cls}"></span>${s.label}<b>${esc(money(p[s.key], currency))}</b></div>`
       ).join("");
       rows += refs.map(([name, v]) => `<div><span class="swatch ref"></span>${name}<b>${esc(money(v, currency))}</b></div>`).join("");
+      const move = moveAt.get(current);
+      if (move) rows += `<div class="tip-move">${move.pct >= 0 ? "▲" : "▼"} ${pct(move.pct)} day · click for news</div>`;
       tip.innerHTML = `<div class="tip-date">${esc(new Date(p.d + "T00:00:00").toLocaleDateString())}</div>${rows}`;
+      svgEl.style.cursor = move ? "pointer" : "crosshair";
       tip.hidden = false;
       const scale = svgEl.clientWidth / width || 1;
       const px = cx * scale;
@@ -186,18 +274,72 @@
     svgEl.addEventListener("pointermove", (ev) => {
       const rect = svgEl.getBoundingClientRect();
       const sx = ((ev.clientX - rect.left) / rect.width) * width;
-      show(Math.round(((sx - PAD.left) / iw) * last));
+      show(snap(Math.round(((sx - PAD.left) / iw) * last)));
     });
     svgEl.addEventListener("pointerleave", hide);
     svgEl.addEventListener("blur", hide);
     svgEl.addEventListener("keydown", (ev) => {
+      if ((ev.key === "Enter" || ev.key === " ") && current != null && moveAt.has(current)) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        openMove(moveAt.get(current));
+        return;
+      }
       if (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight") return;
       ev.preventDefault();
       ev.stopPropagation();
       show(current == null ? last : current + (ev.key === "ArrowRight" ? 1 : -1));
     });
     // Keep row-toggle clicks from firing when interacting with the chart.
-    svgEl.addEventListener("click", (ev) => ev.stopPropagation());
+    svgEl.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      if (current != null && moveAt.has(current)) openMove(moveAt.get(current));
+    });
+
+    const panel = host.querySelector(".move-panel");
+    function openMove(move) {
+      selectedMove.set(payload.ticker, move.d);
+      for (const chip of host.querySelectorAll(".move-chip")) {
+        chip.setAttribute("aria-pressed", String(chip.dataset.day === move.d));
+      }
+      const order = [...moveAt.entries()];
+      svgEl.querySelectorAll(".move-marker").forEach((el, k) => {
+        el.classList.toggle("selected", order[k] && order[k][1].d === move.d);
+      });
+      renderMovePanel(panel, payload.ticker, move);
+    }
+
+    const chips = host.querySelector(".move-chips");
+    if (moves.length) {
+      chips.innerHTML = `<span class="label muted">Notable moves</span>` +
+        moves
+          .map(
+            (m) => `<button type="button" class="move-chip" data-day="${esc(m.d)}"
+              aria-pressed="${selectedMove.get(payload.ticker) === m.d}">${esc(dateLabel(m.d, false))}
+              <span class="move-pct ${m.pct >= 0 ? "up" : "down"}">${m.pct >= 0 ? "▲" : "▼"} ${pct(m.pct)}</span></button>`
+          )
+          .join("");
+      chips.onclick = (ev) => {
+        ev.stopPropagation();
+        const chip = ev.target.closest(".move-chip");
+        const move = chip && moves.find((m) => m.d === chip.dataset.day);
+        if (move) openMove(move);
+      };
+    } else {
+      chips.innerHTML = `<span class="muted">No unusually large daily moves in this range.</span>`;
+    }
+    panel.onclick = (ev) => {
+      ev.stopPropagation();
+      if (ev.target.closest(".move-close")) {
+        selectedMove.delete(payload.ticker);
+        panel.hidden = true;
+        panel.innerHTML = "";
+        host.querySelectorAll(".move-chip").forEach((c) => c.setAttribute("aria-pressed", "false"));
+        svgEl.querySelectorAll(".move-marker").forEach((el) => el.classList.remove("selected"));
+      }
+    };
+    const open = moves.find((m) => m.d === selectedMove.get(payload.ticker));
+    if (open) renderMovePanel(panel, payload.ticker, open);
 
     host.querySelector(".chart-table").innerHTML = `<details><summary>Data table</summary>
       <div class="chart-table-scroll"><table><thead><tr><th>Date</th>${SERIES.map((s) => `<th>${s.label}</th>`).join("")}</tr></thead>
@@ -218,7 +360,10 @@
     const legend = SERIES.map((s) => `<span><span class="swatch ${s.cls}"></span>${s.label}</span>`).join("");
     host.innerHTML = `<div class="chart-controls"><div class="segmented" role="group" aria-label="Chart range">${buttons}</div>
       <div class="chart-legend">${legend}</div></div>
-      <div class="chart-plot"><p class="muted">Loading chart…</p></div><div class="chart-table"></div>`;
+      <div class="chart-plot"><p class="muted">Loading chart…</p></div>
+      <div class="move-chips" role="group" aria-label="Notable moves"></div>
+      <div class="move-panel" aria-live="polite" hidden></div>
+      <div class="chart-table"></div>`;
 
     host.querySelector(".segmented").addEventListener("click", (ev) => {
       ev.stopPropagation();

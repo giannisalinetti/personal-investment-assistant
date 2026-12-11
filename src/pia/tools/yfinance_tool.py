@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from datetime import UTC, datetime
 
 import pandas as pd
@@ -102,6 +103,23 @@ def _fetch_ohlcv_sync(ticker: str, period: str = DEFAULT_PERIOD) -> pd.DataFrame
     else:
         logger.warning("%s: insufficient OHLCV data (need >= %s candles)", ticker, MIN_CANDLES)
     return None
+
+
+HISTORY_TTL_S = 15 * 60
+# 2y covers a 1y chart with EMA 200 warmed up, plus 1y of returns before any move for beta.
+HISTORY_PERIOD = "2y"
+_history_cache: dict[str, tuple[float, pd.DataFrame]] = {}
+
+
+async def cached_history(ticker: str) -> pd.DataFrame | None:
+    """2y daily OHLCV shared by the dashboard chart and move explanations (15 min in-memory TTL)."""
+    hit = _history_cache.get(ticker)
+    if hit and time.monotonic() - hit[0] < HISTORY_TTL_S:
+        return hit[1]
+    frame = await fetch_ohlcv(ticker, period=HISTORY_PERIOD)
+    if frame is not None and not frame.empty:
+        _history_cache[ticker] = (time.monotonic(), frame)
+    return frame
 
 
 async def fetch_ohlcv(

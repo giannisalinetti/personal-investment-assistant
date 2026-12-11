@@ -818,3 +818,49 @@ code {
 .chart-table table { border-collapse: collapse; font-size: 0.8rem; font-variant-numeric: tabular-nums; }
 .chart-table th, .chart-table td { padding: 0.15rem 0.8rem 0.15rem 0; text-align: right; }
 .chart-table th:first-child, .chart-table td:first-child { text-align: left; }
+
+/* ---- Notable moves (chart markers, chips, details panel) ---- */
+.chart-plot .move-marker { fill: var(--text); stroke: var(--panel); stroke-width: 2; paint-order: stroke; }
+/* Selected: hollow outline (a filled accent would read as the blue Close series). */
+.chart-plot .move-marker.selected { fill: var(--panel); stroke: var(--text); stroke-width: 1.5; paint-order: normal; }
+.move-headlines a { color: var(--accent); }
+.chart-tip .tip-move { margin-top: 0.25rem; color: var(--muted); }
+.move-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0.5rem 0; font-size: 0.8rem; }
+.move-chips > .label { margin-right: 0.2rem; }
+.move-chip {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text);
+  font: inherit;
+  padding: 0.15rem 0.6rem;
+  cursor: pointer;
+}
+.move-chip:hover { border-color: var(--muted); }
+.move-chip[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.move-pct { font-variant-numeric: tabular-nums; font-weight: 600; }
+.move-pct.up { color: var(--buy); }
+.move-pct.down { color: var(--sell); }
+.move-panel {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.7rem 0.9rem;
+  margin: 0.4rem 0 0.6rem;
+  background: var(--bg-elevated);
+}
+.move-head { display: flex; align-items: center; gap: 0.8rem; }
+.move-close {
+  margin-left: auto;
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  font-size: 1.2rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.move-tags { margin: 0.3rem 0; font-size: 0.85rem; }
+.move-driver { margin: 0.4rem 0; }
+.move-driver .label { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; margin-right: 0.4rem; }
+.move-headlines { margin: 0.3rem 0; padding-left: 1.1rem; font-size: 0.9rem; }
+.move-headlines li { margin: 0.2rem 0; }
+.move-note { font-size: 0.75rem; margin: 0.4rem 0 0; }

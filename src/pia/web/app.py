@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from pia.advisor_history import clear_history, load_turns
 from pia.cli import command_parser
 from pia.config import AssetClass, load_watchlist, settings, watchlist_counts
+from pia.graphs.moves import explain_move
 from pia.investor_preferences import load_preferences, save_preferences
 from pia.logging_config import configure_logging
 from pia.monitor_scheduler import (
@@ -29,7 +30,7 @@ from pia.monitor_scheduler import (
 from pia.render import DISCLAIMER
 from pia.run_once import VALID_RUN_TYPES
 from pia.state_persistence import NEXT_RUNS
-from pia.tools.yfinance_tool import validate_ticker
+from pia.tools.yfinance_tool import cached_history, validate_ticker
 from pia.watchlist_overlay import (
     clear_class_override,
     effective_tickers,
@@ -39,7 +40,7 @@ from pia.watchlist_overlay import (
 )
 from pia.web.advisor_service import stream_advisor
 from pia.web.auth import require_web_token
-from pia.web.chart import RANGES, chart_payload
+from pia.web.chart import RANGES, chart_payload, move_on
 from pia.web.history_view import exchange_by_id, exchanges_from_turns
 from pia.web.state_view import get_dashboard_view
 
@@ -222,6 +223,18 @@ def create_app() -> FastAPI:
         if payload is None:
             raise HTTPException(status_code=404, detail=f"No price history for {symbol}")
         return JSONResponse(payload)
+
+    @app.get("/api/chart/{ticker}/moves/{day}")
+    async def api_chart_move(ticker: str, day: str) -> JSONResponse:
+        symbol = ticker.strip().upper()
+        entry = next((e for e in load_watchlist() if e.ticker.upper() == symbol), None)
+        if entry is None:
+            raise HTTPException(status_code=404, detail=f"{symbol} is not on the watchlist")
+        frame = await cached_history(entry.ticker)
+        pct = move_on(frame, day) if frame is not None and not frame.empty else None
+        if pct is None:
+            raise HTTPException(status_code=404, detail=f"No notable move for {symbol} on {day}")
+        return JSONResponse(await explain_move(entry, day, pct, frame))
 
     @app.get("/api/settings/watchlists")
     async def api_settings_watchlists_get() -> JSONResponse:

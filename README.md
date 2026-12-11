@@ -143,6 +143,21 @@ Not financial advice.
 - **17:30:** always sends the full digest.
 - **Manual runs** (dashboard **Refresh Monitor**, `pia-run`, `pia-graph`): always send the full digest. `--quiet` refreshes without sending; `--print` writes the digest to stdout.
 
+### Price chart and notable moves
+
+Click a dashboard row to see its price chart: daily close with EMA 50 and EMA 200, plus the analyst target and the stop.
+
+- **Markers:** ▲/▼ markers show the range's largest daily moves, at most 8 of them. A day counts when its move is at least 3% and at least 2.5× the stock's recent daily volatility.
+- **Move details:** clicking a marker, or a chip under the chart, shows:
+  - the benchmark's move that day (S&P 500, DAX, AEX, FTSE 100 or CAC 40, by listing), with the move labelled *stock-specific* or *mostly market-wide*;
+  - an *Earnings news* tag when the headlines are about results;
+  - the most relevant Google News headlines from that session and the one before;
+  - a one-line **likely driver** written by the LLM from those headlines only, or "No clear catalyst".
+- **Caveat:** the explanation shows that the news and the move happened together, not that the news caused it.
+- **Cache:** explanations are cached in `data/pia.db`.
+
+A ticker that Yahoo Finance has no data for shows as **NO DATA**. One added in Settings after the last run shows as **PENDING**.
+
 ## Watchlists
 
 Edit separate files under `watchlists/`:

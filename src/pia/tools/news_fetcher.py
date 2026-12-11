@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from urllib.parse import quote
 
@@ -21,6 +21,29 @@ def watchlist_google_news_feed(tickers: list[str]) -> str:
     return f"https://news.google.com/rss/search?q={query}&hl=en-US&gl=US&ceid=US:en"
 
 
+def short_company_name(company_name: str | None) -> str:
+    """'Microsoft Corp.' -> 'Microsoft' (for search terms and relevance checks)."""
+    if not company_name:
+        return ""
+    return company_name.split(" Corp")[0].split(" Inc")[0].split(",")[0].strip()
+
+
+def ticker_query_terms(
+    ticker: str, company_name: str | None = None, *, asset_class: str | None = None
+) -> list[str]:
+    """Search terms for one instrument: symbol, short company name, asset-class hint."""
+    terms = [ticker]
+    short_name = short_company_name(company_name)
+    if short_name and short_name.lower() not in ticker.lower():
+        terms.append(short_name)
+    if asset_class == "etf":
+        terms.append("ETF")
+    elif asset_class == "etc":
+        terms.append("commodity")
+        terms.append("ETC")
+    return terms
+
+
 def ticker_google_news_feed(
     ticker: str,
     company_name: str | None = None,
@@ -28,27 +51,32 @@ def ticker_google_news_feed(
     asset_class: str | None = None,
 ) -> str:
     """Build a Google News RSS URL for one ticker (Advisor fresh-news lookup)."""
-    terms = [ticker]
-    if company_name:
-        short_name = company_name.split(" Corp")[0].split(" Inc")[0].strip()
-        if short_name and short_name.lower() not in ticker.lower():
-            terms.append(short_name)
-    if asset_class == "etf":
-        terms.append("ETF")
-    elif asset_class == "etc":
-        terms.append("commodity")
-        terms.append("ETC")
-    query = quote(" OR ".join(terms))
+    query = quote(" OR ".join(ticker_query_terms(ticker, company_name, asset_class=asset_class)))
     return f"https://news.google.com/rss/search?q={query}&hl=en-US&gl=US&ceid=US:en"
+
+
+def dated_google_news_feed(terms: list[str], start: date, end: date) -> str:
+    """Google News RSS search limited to [start, end] (inclusive) via after:/before: operators."""
+    query = quote(
+        f"({' OR '.join(terms)}) after:{start - timedelta(days=1)} before:{end + timedelta(days=1)}"
+    )
+    return f"https://news.google.com/rss/search?q={query}&hl=en-US&gl=US&ceid=US:en"
+
+
+def split_publisher(title: str, publisher: str | None) -> str:
+    """Drop the trailing ' - Publisher' Google News appends to every title."""
+    if publisher and title.endswith(f" - {publisher}"):
+        return title[: -len(publisher) - 3].rstrip()
+    return title
 
 
 async def fetch_feed(
     url: str,
     *,
     client: httpx.AsyncClient | None = None,
-    window_hours: int = NEWS_WINDOW_HOURS,
+    window_hours: int | None = NEWS_WINDOW_HOURS,
 ) -> list[dict]:
-    """Fetch and parse one RSS feed URL."""
+    """Fetch and parse one RSS feed URL (``window_hours=None`` keeps every item)."""
     owns_client = client is None
     client = client or httpx.AsyncClient(timeout=20.0, follow_redirects=True)
     try:
@@ -58,15 +86,17 @@ async def fetch_feed(
         articles: list[dict] = []
         for entry in parsed.entries:
             published = _entry_datetime(entry)
-            if published and not _is_within_window(published, window_hours):
+            if published and window_hours is not None and not _is_within_window(published, window_hours):
                 continue
+            # Google News items name the real publisher in <source>; the feed title is the query.
+            publisher = (entry.get("source") or {}).get("title")
             articles.append(
                 {
-                    "title": entry.get("title", "").strip(),
+                    "title": split_publisher(entry.get("title", "").strip(), publisher),
                     "summary": entry.get("summary", entry.get("description", "")).strip(),
                     "link": entry.get("link", ""),
                     "published": published.isoformat() if published else None,
-                    "source": parsed.feed.get("title", url),
+                    "source": publisher or parsed.feed.get("title", url),
                 }
             )
         return articles

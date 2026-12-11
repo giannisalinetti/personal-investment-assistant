@@ -1,4 +1,4 @@
-"""SQLite store (data/pia.db): last action per ticker and the Monitor run log.
+"""SQLite store (data/pia.db): last action per ticker, Monitor run log, move explanations.
 
 stdlib sqlite3 in WAL mode so pia-web, pia-bot and one-shot pia-run can share
 the data volume safely. Calls are short and local, so they run inline.
@@ -33,6 +33,13 @@ CREATE TABLE IF NOT EXISTS runs (
     notified    INTEGER NOT NULL,
     changed     TEXT NOT NULL,
     digest      TEXT
+);
+CREATE TABLE IF NOT EXISTS move_explanations (
+    ticker      TEXT NOT NULL,
+    day         TEXT NOT NULL,
+    payload     TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    PRIMARY KEY (ticker, day)
 );
 """
 
@@ -78,4 +85,24 @@ def record_run(
         conn.execute(
             "INSERT INTO runs (ts, run_type, skipped, notified, changed, digest) VALUES (?, ?, ?, ?, ?, ?)",
             (now, run_type, int(skipped), int(notified), json.dumps(dict(changed)), digest),
+        )
+
+
+def get_move_explanation(ticker: str, day: str) -> tuple[dict, datetime] | None:
+    """Cached explanation payload and when it was stored, or None."""
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT payload, created_at FROM move_explanations WHERE ticker = ? AND day = ?", (ticker, day)
+        ).fetchone()
+    if row is None:
+        return None
+    return json.loads(row[0]), datetime.fromisoformat(row[1])
+
+
+def put_move_explanation(ticker: str, day: str, payload: Mapping) -> None:
+    with _connect() as conn:
+        conn.execute(
+            "INSERT INTO move_explanations (ticker, day, payload, created_at) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(ticker, day) DO UPDATE SET payload=excluded.payload, created_at=excluded.created_at",
+            (ticker, day, json.dumps(dict(payload)), datetime.now(UTC).isoformat()),
         )
