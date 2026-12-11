@@ -99,4 +99,5 @@ def technical_view(frame: pd.DataFrame) -> TechnicalView:
         pct_from_high=(price / high - 1) * 100 if high else None,
         return_1m_pct=return_1m,
         vol_ann_pct=annualized_std_pct(daily_simple_returns(close)),
+        sessions=len(close),
     )

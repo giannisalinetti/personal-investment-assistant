@@ -165,10 +165,13 @@
     for (const t of ticks) {
       if (t < lo || t > hi) continue;
       svg += `<line class="grid" x1="${PAD.left}" x2="${PAD.left + iw}" y1="${y(t)}" y2="${y(t)}"/>`;
-      svg += `<text class="axis" x="${PAD.left - 8}" y="${y(t)}" text-anchor="end" dominant-baseline="middle">${esc(money(t, currency))}</text>`;
+      // Integer ticks print without decimals ($80, not $80.00) so the axis reads uniformly.
+      const label = money(t, currency).replace(/\.00\b/, "");
+      svg += `<text class="axis" x="${PAD.left - 8}" y="${y(t)}" text-anchor="end" dominant-baseline="middle">${esc(label)}</text>`;
     }
     // X labels: ~5 evenly spaced dates
-    const long = payload.range === "1y" || payload.range === "6m";
+    // Month-year labels only when the series spans months (a recent listing may have a few weeks).
+    const long = points.length > 70;
     const xCount = Math.min(5, points.length);
     for (let k = 0; k < xCount; k++) {
       const i = Math.round((k / (xCount - 1)) * (points.length - 1));
@@ -215,6 +218,13 @@
     svg += `<g class="cross" display="none"><line class="cross-line" y1="${PAD.top}" y2="${PAD.top + ih}"/>`;
     for (const s of SERIES) svg += `<circle class="dot ${s.cls}" data-key="${s.key}" r="4"/>`;
     svg += `</g><rect class="hit" x="${PAD.left}" y="${PAD.top}" width="${iw}" height="${ih}"/>`;
+
+    // Legend lists only the series that are drawn (EMAs need 50 / 200 sessions).
+    for (const s of SERIES) {
+      const drawn = points.some((p) => p[s.key] != null);
+      const entry = host.querySelector(`.chart-legend [data-key="${s.key}"]`);
+      if (entry) entry.hidden = !drawn;
+    }
 
     const plot = host.querySelector(".chart-plot");
     plot.innerHTML = `<svg viewBox="0 0 ${width} ${HEIGHT}" width="100%" height="${HEIGHT}" tabindex="0" role="img"
@@ -357,7 +367,7 @@
       ([key, label]) =>
         `<button type="button" class="seg${key === range ? " active" : ""}" data-range="${key}" aria-pressed="${key === range}">${label}</button>`
     ).join("");
-    const legend = SERIES.map((s) => `<span><span class="swatch ${s.cls}"></span>${s.label}</span>`).join("");
+    const legend = SERIES.map((s) => `<span data-key="${s.key}"><span class="swatch ${s.cls}"></span>${s.label}</span>`).join("");
     host.innerHTML = `<div class="chart-controls"><div class="segmented" role="group" aria-label="Chart range">${buttons}</div>
       <div class="chart-legend">${legend}</div></div>
       <div class="chart-plot"><p class="muted">Loading chart…</p></div>

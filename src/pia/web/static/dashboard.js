@@ -72,7 +72,9 @@
     grid += item("RSI 14", formatNumber(t.rsi, 1));
     grid += item("EMA 50 / 200", `${formatNumber(t.ema50, 2)} / ${formatNumber(t.ema200, 2)}`);
     grid += item("1m return", formatPct(t.return_1m_pct));
-    grid += item("From 1y high", formatPct(t.pct_from_high));
+    const shortHistory = t.sessions != null && t.sessions < 250;
+    grid += item(shortHistory ? "From high since listing" : "From 1y high", formatPct(t.pct_from_high));
+    if (shortHistory) grid += item("History", `${t.sessions} sessions (recent listing)`);
     grid += item("Volatility", formatPct(t.vol_ann_pct));
 
     let headlinesHtml = `<p class="muted">No recent headlines.</p>`;

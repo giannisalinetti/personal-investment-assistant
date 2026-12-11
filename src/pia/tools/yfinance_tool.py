@@ -15,7 +15,10 @@ from pia.tools.risk_metrics import compute_risk_metrics
 
 logger = logging.getLogger(__name__)
 
+# A symbol candidate with this much history is preferred (picks the right venue for bare
+# European tickers); otherwise the longest short history is used, e.g. a recent IPO.
 MIN_CANDLES = 30
+MIN_USABLE_CANDLES = 2
 DEFAULT_PERIOD = "6mo"
 YFINANCE_CACHE_DIR = PROJECT_ROOT / ".cache" / "yfinance"
 YFINANCE_CACHE_DIR.mkdir(parents=True, exist_ok=True)
@@ -67,6 +70,7 @@ def yahoo_ticker_candidates(ticker: str) -> list[str]:
 def _fetch_ohlcv_sync(ticker: str, period: str = DEFAULT_PERIOD) -> pd.DataFrame | None:
     """Fetch daily OHLCV for a ticker (blocking), trying Yahoo aliases/suffixes."""
     best_count = 0
+    best: tuple[str, pd.DataFrame] | None = None
     for candidate in yahoo_ticker_candidates(ticker):
         history = yf.Ticker(candidate).history(period=period, interval="1d", auto_adjust=True)
         if history.empty:
@@ -81,7 +85,8 @@ def _fetch_ohlcv_sync(ticker: str, period: str = DEFAULT_PERIOD) -> pd.DataFrame
             }
         )
         frame = frame[["open", "high", "low", "close", "volume"]].dropna()
-        best_count = max(best_count, len(frame))
+        if len(frame) > best_count:
+            best_count, best = len(frame), (candidate, frame)
         if len(frame) < MIN_CANDLES:
             continue
         if candidate.upper() != ticker.strip().upper():
@@ -93,15 +98,12 @@ def _fetch_ohlcv_sync(ticker: str, period: str = DEFAULT_PERIOD) -> pd.DataFrame
             )
         return frame
 
-    if best_count:
-        logger.warning(
-            "%s: insufficient OHLCV data (best candidate had %s candles, need >= %s)",
-            ticker,
-            best_count,
-            MIN_CANDLES,
+    if best is not None and best_count >= MIN_USABLE_CANDLES:
+        logger.info(
+            "%s: short history via %s (%d candles, e.g. a recent listing)", ticker, best[0], best_count
         )
-    else:
-        logger.warning("%s: insufficient OHLCV data (need >= %s candles)", ticker, MIN_CANDLES)
+        return best[1]
+    logger.warning("%s: no usable OHLCV data (best candidate had %s candles)", ticker, best_count)
     return None
 
 
