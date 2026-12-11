@@ -48,7 +48,18 @@
     return `<div class="detail-item"><span class="label">${label}</span>${value}</div>`;
   }
 
+  function chartSlot(row) {
+    return `<div class="price-chart" data-ticker="${escapeHtml(row.ticker)}"></div>`;
+  }
+
   function renderDetail(row) {
+    if (row.status === "nodata") {
+      return `<div class="signal-detail"><p class="warn">${escapeHtml(row.reasons)}</p>
+        <p class="muted">Yahoo Finance symbols for European listings usually need an exchange suffix (e.g. ASML.AS, VWCE.DE).</p></div>`;
+    }
+    if (row.status === "pending") {
+      return `<div class="signal-detail">${chartSlot(row)}<p class="muted">${escapeHtml(row.reasons)}</p></div>`;
+    }
     const d = row.detail || {};
     const t = d.technical || {};
     const a = d.analysts;
@@ -78,6 +89,7 @@
     }
 
     return `<div class="signal-detail">
+      ${chartSlot(row)}
       <div class="detail-grid">${grid}</div>
       ${row.risk ? `<p><strong>Risk:</strong> ${escapeHtml(row.risk)}</p>` : ""}
       <div>
@@ -97,15 +109,21 @@
       const ticker = String(r.ticker || "").toUpperCase();
       const expanded = expandedTicker === ticker;
       const was = r.was ? ` <span class="muted">(was ${escapeHtml(r.was)})</span>` : "";
+      const pill = r.status
+        ? r.status === "nodata"
+          ? `<span class="pill pill-na">NO DATA</span>`
+          : `<span class="pill pill-hold">PENDING</span>`
+        : `<span class="pill pill-${String(r.action).toLowerCase()}">${escapeHtml(r.action)}</span>${was}`;
+      const emoji = r.status === "nodata" ? "⚠️" : r.emoji || "";
       html += `<tr class="signal-row" data-ticker="${escapeHtml(ticker)}" aria-expanded="${expanded}" tabindex="0" role="button">
-        <td>${r.emoji || ""}</td>
+        <td>${emoji}</td>
         <td><div class="ticker-cell">
           <span class="ticker-symbol">${escapeHtml(ticker)}</span>
           <span class="ticker-name">${escapeHtml(r.name || ticker)}</span>
         </div></td>
-        <td><span class="pill pill-${String(r.action).toLowerCase()}">${escapeHtml(r.action)}</span>${was}</td>
-        <td>${escapeHtml(r.confidence)}</td>
-        <td class="nowrap">${escapeHtml(r.price)}</td>
+        <td class="nowrap">${pill}</td>
+        <td>${escapeHtml(r.confidence || "—")}</td>
+        <td class="nowrap">${escapeHtml(r.price || "—")}</td>
         <td class="rationale-preview">${escapeHtml(r.reasons || "")}</td>
       </tr>`;
       if (expanded) {
@@ -143,9 +161,23 @@
     }
     html += `<p class="muted">TRIM / SELL apply if you hold the position. Not financial advice.</p>`;
     root.innerHTML = html;
+    mountChart(data);
+  }
+
+  function mountChart(data) {
+    const host = root.querySelector(".price-chart");
+    if (!host || !window.piaPriceChart) return;
+    const ticker = host.getAttribute("data-ticker");
+    let levels = {};
+    for (const section of data.sections || []) {
+      const row = (section.rows || []).find((r) => r.ticker === ticker);
+      if (row) levels = row.levels || {};
+    }
+    window.piaPriceChart.mount(host, ticker, levels);
   }
 
   root.addEventListener("click", function (event) {
+    if (event.target.closest(".signal-detail-row")) return;
     const row = event.target.closest("tr.signal-row");
     if (!row || !root.contains(row)) return;
     const ticker = row.getAttribute("data-ticker");
@@ -169,9 +201,13 @@
         headers: authHeaders(),
       });
       if (!res.ok) return;
-      const data = await res.json();
-      root._lastData = data;
-      render(data);
+      const text = await res.text();
+      // Re-render only on change so an open chart is not torn down every poll.
+      if (text !== root._lastText) {
+        root._lastText = text;
+        root._lastData = JSON.parse(text);
+        render(root._lastData);
+      }
       if (refreshLabel) {
         refreshLabel.textContent = new Date().toLocaleTimeString();
       }

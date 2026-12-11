@@ -47,10 +47,12 @@ def digest(
     *,
     when: datetime,
     previous: Mapping[str, Action] | None = None,
+    unavailable: Iterable[str] = (),
 ) -> str:
     """Monitor action digest: BUY / TRIM / SELL groups, HOLDs on one line.
 
     ``previous`` maps ticker -> last action; changed tickers get '(was X)'.
+    ``unavailable`` lists watchlist tickers that could not be assessed (no market data).
     """
     calls = list(calls)
     previous = previous or {}
@@ -82,6 +84,8 @@ def digest(
     ]
     if holds:
         lines += ["", f"{EMOJI['HOLD']} HOLD  " + " ".join(holds)]
+    if missing := list(unavailable):
+        lines += ["", "⚠️ No data  " + " ".join(missing)]
     lines += ["", DISCLAIMER]
     return "\n".join(lines)
 

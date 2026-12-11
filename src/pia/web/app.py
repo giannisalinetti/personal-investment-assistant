@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import uvicorn
-from fastapi import Body, FastAPI, HTTPException, Request
+from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -29,14 +29,17 @@ from pia.monitor_scheduler import (
 from pia.render import DISCLAIMER
 from pia.run_once import VALID_RUN_TYPES
 from pia.state_persistence import NEXT_RUNS
+from pia.tools.yfinance_tool import validate_ticker
 from pia.watchlist_overlay import (
     clear_class_override,
+    effective_tickers,
     parse_entries_payload,
     set_class_override,
     settings_snapshot,
 )
 from pia.web.advisor_service import stream_advisor
 from pia.web.auth import require_web_token
+from pia.web.chart import RANGES, chart_payload
 from pia.web.history_view import exchange_by_id, exchanges_from_turns
 from pia.web.state_view import get_dashboard_view
 
@@ -208,6 +211,18 @@ def create_app() -> FastAPI:
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
 
+    @app.get("/api/chart/{ticker}")
+    async def api_chart(ticker: str, range_: str = Query("6m", alias="range")) -> JSONResponse:
+        if range_ not in RANGES:
+            raise HTTPException(status_code=422, detail=f"range must be one of {', '.join(RANGES)}")
+        symbol = ticker.strip().upper()
+        if symbol not in effective_tickers():
+            raise HTTPException(status_code=404, detail=f"{symbol} is not on the watchlist")
+        payload = await chart_payload(symbol, range_)
+        if payload is None:
+            raise HTTPException(status_code=404, detail=f"No price history for {symbol}")
+        return JSONResponse(payload)
+
     @app.get("/api/settings/watchlists")
     async def api_settings_watchlists_get() -> JSONResponse:
         return JSONResponse(settings_snapshot())
@@ -218,8 +233,17 @@ def create_app() -> FastAPI:
             [item.model_dump() for item in body.entries],
             body.asset_class,
         )
+        known = effective_tickers()
+        added = [e.ticker for e in entries if e.ticker.upper() not in known]
         set_class_override(body.asset_class, entries)
-        return JSONResponse(settings_snapshot())
+        # Saved either way (Yahoo can be briefly unreachable); unknown symbols are flagged.
+        valid = await asyncio.gather(*(validate_ticker(t) for t in added))
+        warnings = [
+            f"{t}: no market data on Yahoo Finance — check the symbol (e.g. exchange suffix like .DE, .AS, .L)."
+            for t, ok in zip(added, valid, strict=True)
+            if not ok
+        ]
+        return JSONResponse(settings_snapshot() | {"warnings": warnings})
 
     @app.post("/api/settings/watchlists/reset")
     async def api_settings_watchlists_reset(

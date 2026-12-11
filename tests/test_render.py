@@ -115,3 +115,10 @@ def test_long_tickers_keep_columns_aligned():
     assert "IUSQ.DE €100  conf Med" in lines
     assert "MU      €100  conf Med" in lines
     assert "        trend ↑" in lines
+
+
+def test_digest_flags_unavailable_tickers():
+    text = render.digest([call("AAPL", "HOLD")], when=datetime(2026, 12, 11, 17, 30), unavailable=["ANT"])
+    lines = text.splitlines()
+    assert lines[-3] == "⚠️ No data  ANT"
+    assert lines[-1] == render.DISCLAIMER

@@ -131,12 +131,19 @@ def diff_node(state: MonitorState) -> dict:
     previous = store.last_actions()
     changed = changed_actions(calls, previous)
     when = datetime.now(ZoneInfo(settings.TIMEZONE))
-    selected = plan_digest(state.get("run_type", "manual"), calls, changed, notify=state.get("notify", True))
+    run_type = state.get("run_type", "manual")
+    selected = plan_digest(run_type, calls, changed, notify=state.get("notify", True))
+    assessed = {c.ticker for c in calls}
+    unavailable = [e.ticker for e in state["entries"] if e.ticker not in assessed]
+    # Change-only messages stay about changes; full digests flag unassessable tickers.
+    flagged = () if run_type in GATED_RUNS else unavailable
     return {
         "previous": previous,
         "changed": changed,
-        "digest": render.digest(calls, when=when, previous=changed),
-        "message": render.digest(selected, when=when, previous=changed) if selected else None,
+        "digest": render.digest(calls, when=when, previous=changed, unavailable=unavailable),
+        "message": render.digest(selected, when=when, previous=changed, unavailable=flagged)
+        if selected
+        else None,
     }
 
 

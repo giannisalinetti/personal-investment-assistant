@@ -158,3 +158,25 @@ async def test_news_is_joined_into_calls(h):
     assert h.saved()["details"]["ASML"]["headlines"] == [
         {"title": "ASML news", "source": None, "link": None, "published": None}
     ]
+
+
+async def test_unassessable_ticker_is_flagged_in_full_digest_only(h, monkeypatch):
+    bogus = WatchlistEntry(ticker="ZZZQ", name="Not a listing", asset_class="stock")
+    monkeypatch.setattr(monitor, "load_watchlist", lambda: [*ENTRIES, bogus])
+    real_assess = h._assess
+
+    async def assess(entry):
+        if entry.ticker == "ZZZQ":
+            return None, "ZZZQ: no price history"
+        return await real_assess(entry)
+
+    monkeypatch.setattr(monitor, "assess", assess)
+
+    result = await monitor.run_monitor(run_type="manual")
+    assert "⚠️ No data  ZZZQ" in result["digest"]
+    assert "⚠️ No data  ZZZQ" in h.sent[0]
+    assert "ZZZQ: no price history" in h.saved()["errors"]
+
+    h.tech["AAPL"] = (SELL_TECH, BEARS)
+    await monitor.run_monitor(run_type="midday")
+    assert len(h.sent) == 2 and "ZZZQ" not in h.sent[1]  # change-only messages stay focused
