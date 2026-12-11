@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import html
 from collections.abc import Iterable, Mapping
 from datetime import datetime
 
@@ -48,10 +47,12 @@ def digest(
     *,
     when: datetime,
     previous: Mapping[str, Action] | None = None,
+    unavailable: Iterable[str] = (),
 ) -> str:
     """Monitor action digest: BUY / TRIM / SELL groups, HOLDs on one line.
 
     ``previous`` maps ticker -> last action; changed tickers get '(was X)'.
+    ``unavailable`` lists watchlist tickers that could not be assessed (no market data).
     """
     calls = list(calls)
     previous = previous or {}
@@ -76,9 +77,15 @@ def digest(
             if call.reasons:
                 lines.append(indent + " · ".join(call.reasons))
 
-    holds = [c.ticker for c in calls if c.action == "HOLD"]
+    holds = [
+        f"{c.ticker} (was {previous[c.ticker]})" if previous.get(c.ticker, "HOLD") != "HOLD" else c.ticker
+        for c in calls
+        if c.action == "HOLD"
+    ]
     if holds:
         lines += ["", f"{EMOJI['HOLD']} HOLD  " + " ".join(holds)]
+    if missing := list(unavailable):
+        lines += ["", "⚠️ No data  " + " ".join(missing)]
     lines += ["", DISCLAIMER]
     return "\n".join(lines)
 
@@ -108,8 +115,8 @@ def card(call: ActionCall, *, why: list[str] | None = None, risk: str | None = N
 
 
 def telegram(text: str) -> str:
-    """Telegram HTML (parse_mode=HTML): monospace block keeps the digest columns aligned."""
-    return f"<pre>{html.escape(text)}</pre>"
+    """Fenced block: the Telegram client renders it as <pre>, keeping digest columns aligned."""
+    return f"```\n{text}\n```"
 
 
 def dashboard_row(call: ActionCall) -> dict:

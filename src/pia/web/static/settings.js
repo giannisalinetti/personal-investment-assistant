@@ -130,7 +130,12 @@
       }
       // Only refresh this class — full reload would wipe unsaved edits in siblings.
       applyClassFromSnapshot(assetClass, data);
-      showStatus(`Saved ${label} (${payload.entries.length} tickers).`);
+      const warnings = data.warnings || [];
+      showStatus(
+        `Saved ${label} (${payload.entries.length} tickers).` +
+          (warnings.length ? " Warning: " + warnings.join(" ") : " New tickers appear on the dashboard after the next Monitor run."),
+        warnings.length > 0
+      );
     });
 
     section.querySelector(".wl-reset")?.addEventListener("click", async () => {

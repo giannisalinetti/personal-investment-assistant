@@ -3,7 +3,7 @@
 {% block content %}
 <section class="panel">
   <h1>Monitor dashboard</h1>
-  <p class="muted">Last Monitor run output, grouped by asset class. Click a row for details.
+  <p class="muted">Latest BUY / HOLD / TRIM / SELL call per instrument, grouped by asset class. Click a row for details and the price chart.
     {% if monitor_scheduler %}
     Scheduled locally at
     {% for name, time in next_runs.items() %}{{ time }}{% if not loop.last %}, {% endif %}{% endfor %}
@@ -23,5 +23,6 @@
 </section>
 {% endblock %}
 {% block scripts %}
-<script src="/static/dashboard.js?v=6"></script>
+<script src="/static/chart.js?v=7"></script>
+<script src="/static/dashboard.js?v=10"></script>
 {% endblock %}

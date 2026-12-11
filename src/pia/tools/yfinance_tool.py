@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from datetime import UTC, datetime
 
 import pandas as pd
@@ -14,7 +15,10 @@ from pia.tools.risk_metrics import compute_risk_metrics
 
 logger = logging.getLogger(__name__)
 
+# A symbol candidate with this much history is preferred (picks the right venue for bare
+# European tickers); otherwise the longest short history is used, e.g. a recent IPO.
 MIN_CANDLES = 30
+MIN_USABLE_CANDLES = 2
 DEFAULT_PERIOD = "6mo"
 YFINANCE_CACHE_DIR = PROJECT_ROOT / ".cache" / "yfinance"
 YFINANCE_CACHE_DIR.mkdir(parents=True, exist_ok=True)
@@ -66,6 +70,7 @@ def yahoo_ticker_candidates(ticker: str) -> list[str]:
 def _fetch_ohlcv_sync(ticker: str, period: str = DEFAULT_PERIOD) -> pd.DataFrame | None:
     """Fetch daily OHLCV for a ticker (blocking), trying Yahoo aliases/suffixes."""
     best_count = 0
+    best: tuple[str, pd.DataFrame] | None = None
     for candidate in yahoo_ticker_candidates(ticker):
         history = yf.Ticker(candidate).history(period=period, interval="1d", auto_adjust=True)
         if history.empty:
@@ -80,7 +85,8 @@ def _fetch_ohlcv_sync(ticker: str, period: str = DEFAULT_PERIOD) -> pd.DataFrame
             }
         )
         frame = frame[["open", "high", "low", "close", "volume"]].dropna()
-        best_count = max(best_count, len(frame))
+        if len(frame) > best_count:
+            best_count, best = len(frame), (candidate, frame)
         if len(frame) < MIN_CANDLES:
             continue
         if candidate.upper() != ticker.strip().upper():
@@ -92,16 +98,68 @@ def _fetch_ohlcv_sync(ticker: str, period: str = DEFAULT_PERIOD) -> pd.DataFrame
             )
         return frame
 
-    if best_count:
-        logger.warning(
-            "%s: insufficient OHLCV data (best candidate had %s candles, need >= %s)",
-            ticker,
-            best_count,
-            MIN_CANDLES,
+    if best is not None and best_count >= MIN_USABLE_CANDLES:
+        logger.info(
+            "%s: short history via %s (%d candles, e.g. a recent listing)", ticker, best[0], best_count
         )
-    else:
-        logger.warning("%s: insufficient OHLCV data (need >= %s candles)", ticker, MIN_CANDLES)
+        return best[1]
+    logger.warning("%s: no usable OHLCV data (best candidate had %s candles)", ticker, best_count)
     return None
+
+
+HISTORY_TTL_S = 15 * 60
+# 2y covers a 1y chart with EMA 200 warmed up, plus 1y of returns before any move for beta.
+HISTORY_PERIOD = "2y"
+_history_cache: dict[str, tuple[float, pd.DataFrame]] = {}
+
+
+async def cached_history(ticker: str) -> pd.DataFrame | None:
+    """2y daily OHLCV shared by the dashboard chart and move explanations (15 min in-memory TTL)."""
+    hit = _history_cache.get(ticker)
+    if hit and time.monotonic() - hit[0] < HISTORY_TTL_S:
+        return hit[1]
+    frame = await fetch_ohlcv(ticker, period=HISTORY_PERIOD)
+    if frame is not None and not frame.empty:
+        _history_cache[ticker] = (time.monotonic(), frame)
+    return frame
+
+
+INTRADAY_TTL_S = 2 * 60
+INTRADAY_PERIOD = "5d"  # Yahoo serves 1-minute bars for the last 7 days
+_intraday_cache: dict[tuple[str, str], tuple[float, pd.DataFrame | None]] = {}
+
+
+def _fetch_intraday_sync(ticker: str, interval: str) -> pd.DataFrame | None:
+    """Last 5 sessions of regular-hours bars (exchange-local timestamps), first venue with data.
+
+    ``frame.attrs["previous_close"]`` holds Yahoo's quoted previous close (the official
+    close brokers show), which can differ slightly from the daily candle's last trade.
+    """
+    for candidate in yahoo_ticker_candidates(ticker):
+        handle = yf.Ticker(candidate)
+        history = handle.history(period=INTRADAY_PERIOD, interval=interval, auto_adjust=True)
+        if history.empty:
+            continue
+        frame = history.rename(columns={"Close": "close"})[["close"]].dropna()
+        if frame.empty:
+            continue
+        try:
+            frame.attrs["previous_close"] = float(handle.fast_info["previousClose"])
+        except Exception:  # quote endpoint is best-effort; callers fall back to daily candles
+            frame.attrs["previous_close"] = None
+        return frame
+    return None
+
+
+async def cached_intraday(ticker: str, interval: str = "5m") -> pd.DataFrame | None:
+    """Intraday bars for the 1D / 1W chart (2 min in-memory TTL, misses cached too)."""
+    key = (ticker, interval)
+    hit = _intraday_cache.get(key)
+    if hit and time.monotonic() - hit[0] < INTRADAY_TTL_S:
+        return hit[1]
+    frame = await asyncio.to_thread(_fetch_intraday_sync, ticker, interval)
+    _intraday_cache[key] = (time.monotonic(), frame)
+    return frame
 
 
 async def fetch_ohlcv(

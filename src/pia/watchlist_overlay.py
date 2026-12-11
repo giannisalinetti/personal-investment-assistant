@@ -207,6 +207,11 @@ def entries_by_class_payload(entries: list[WatchlistEntry]) -> dict[str, list[di
     return payload
 
 
+def effective_tickers() -> set[str]:
+    """Upper-cased tickers of the effective watchlist (YAML merged with overlay)."""
+    return {e.ticker.upper() for e in merge_watchlists(load_yaml_defaults(), load_overlay_raw())}
+
+
 def settings_snapshot() -> dict[str, Any]:
     """Payload for GET /api/settings/watchlists."""
     defaults = load_yaml_defaults()

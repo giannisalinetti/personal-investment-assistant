@@ -60,6 +60,7 @@ class TechnicalView(BaseModel):
     pct_from_high: float | None = None  # vs period high, <= 0
     return_1m_pct: float | None = None
     vol_ann_pct: float | None = None
+    sessions: int | None = None  # daily candles available (short for recent listings)
 
 
 class NewsView(BaseModel):

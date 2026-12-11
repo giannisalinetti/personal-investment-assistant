@@ -36,75 +36,54 @@ Both modes share:
 
 - Watchlists: [`watchlists/stock.yaml`](../watchlists/stock.yaml), [`etf.yaml`](../watchlists/etf.yaml), [`etc.yaml`](../watchlists/etc.yaml) (defaults; Compose mounts read-only)
 - Optional UI overrides: `data/watchlists_override.json` on the data volume — merged in [`src/pia/config.py`](../src/pia/config.py) `load_watchlists()` via [`src/pia/watchlist_overlay.py`](../src/pia/watchlist_overlay.py); edited from Web **Settings**
-- Persisted Monitor output: `data/state.json` ([`src/pia/state_persistence.py`](../src/pia/state_persistence.py)); market snapshots include 6mo `std_dev_ann_pct` / `max_drawdown_pct` (dashboard shows them for ETF/ETC expand panels; beta stays Advisor-only via `get_risk`)
+- Persisted Monitor output: `data/state.json` v2 ([`src/pia/state_persistence.py`](../src/pia/state_persistence.py)). It holds `calls` (one ActionCall per ticker), per-ticker `details` (technicals, headlines) and the `digest`, plus a legacy `signals` list the Advisor reads until Phase 4. The last action per ticker and the run log are in `data/pia.db` ([`src/pia/store.py`](../src/pia/store.py)).
 - LLM factory: [`src/pia/llm.py`](../src/pia/llm.py) (`ollama` | `anthropic` | `openai` / `vllm`)
 
 ## Monitor LangGraph
 
-Defined in [`src/pia/graph.py`](../src/pia/graph.py). One **class-aware** pipeline tags every signal with `asset_class` (`stock` | `etf` | `etc`). There are not three separate graphs.
-
-### Flow (markets open)
+Defined in [`src/pia/graphs/monitor.py`](../src/pia/graphs/monitor.py). Every watchlist instrument gets one explicit call, **BUY / HOLD / TRIM / SELL**, from a deterministic engine. The LLM only scores news.
 
 ```mermaid
 flowchart LR
-  startNode[START] --> supervisor
-  supervisor -->|skip| endNode[END]
-  supervisor -->|continue| dispatch
-  dispatch --> market_data
-  dispatch --> news_analyst
-  dispatch --> discovery
-  market_data --> analyst
-  news_analyst --> analyst
-  discovery --> analyst
-  analyst --> notifier
-  notifier --> endNode
+  startNode[START] --> load
+  load -->|markets closed| persist
+  load -->|Send per ticker| assess
+  load -->|Send| news
+  assess --> decide
+  news --> decide
+  decide --> diff
+  diff --> notify
+  notify --> persist
+  persist --> endNode[END]
 ```
 
-### Flow (all watchlist exchanges closed)
+| Node | Code | Responsibility |
+|------|------|----------------|
+| `load` | `graphs/monitor.py` | Load the watchlist. Scheduled runs skip when every exchange is closed. Manual runs bypass the market calendar. |
+| `assess` | [`graphs/assess.py`](../src/pia/graphs/assess.py) subgraph | One per ticker: `prices` (1y OHLCV → `TechnicalView`) and `analysts` (Yahoo consensus, targets, up/downgrades) run in parallel, then `build` produces `Evidence`. |
+| `news` | [`graphs/news.py`](../src/pia/graphs/news.py) | Fetches the feeds once. One batched structured LLM call returns sentiment and an optional risk phrase per ticker. The headline age is computed from the feed, not by the LLM. |
+| `decide` | [`decide.py`](../src/pia/decide.py) | Pure scoring of analysts, technicals, trend and news into an `ActionCall` with confidence, target, ATR stop and up to 3 reasons. |
+| `diff` | `graphs/monitor.py` | Compares with the last actions in SQLite (`data/pia.db`) and renders the digest ([`render.py`](../src/pia/render.py)). |
+| `notify` | `graphs/monitor.py` | Sends to Telegram (monospace digest) and/or email. |
+| `persist` | [`state_persistence.py`](../src/pia/state_persistence.py), [`store.py`](../src/pia/store.py) | Writes `state.json` v2 (calls, details, digest) and records the run and its actions in SQLite. |
 
-```mermaid
-flowchart LR
-  startNode[START] --> supervisor
-  supervisor -->|skipped| endNode[END]
-```
+### When a notification is sent
 
-The supervisor uses the market calendar ([`src/pia/tools/market_calendar.py`](../src/pia/tools/market_calendar.py)). When `skipped` is set, workers do not run. **Manual** runs (`run_type=manual`, including dashboard Refresh) bypass the calendar so operators can refresh last available data on weekends/holidays. Skipped *scheduled* runs preserve prior signals in `state.json` instead of wiping them.
+| Run | Sends |
+|-----|-------|
+| `manual` (dashboard Refresh Monitor, `pia-run`, `pia-graph`, Compose startup) | Always the full digest; changed tickers are marked "(was X)". `--quiet` sends nothing. |
+| `end_of_day` (17:30) | Always the full digest |
+| `pre_market` (08:00), `midday` (13:00) | Only tickers whose action changed since the last run; silent otherwise |
 
-### Parallel fan-out
-
-After `dispatch`, LangGraph `Send` runs three workers in parallel, then joins at `analyst`:
-
-| Node | Module | Responsibility |
-|------|--------|----------------|
-| `supervisor` | [`src/pia/nodes/supervisor.py`](../src/pia/nodes/supervisor.py) | Load watchlist, decide skip vs continue, seed state |
-| `dispatch` | [`src/pia/graph.py`](../src/pia/graph.py) | Pass-through; fan-out edge |
-| `market_data` | [`src/pia/nodes/market_data.py`](../src/pia/nodes/market_data.py) | OHLCV + indicators (RSI, MACD, EMA, Bollinger) per ticker |
-| `news_analyst` | [`src/pia/nodes/news_analyst.py`](../src/pia/nodes/news_analyst.py) | RSS / Google News; batched LLM sentiment scoring (+ lean skills) |
-| `discovery` | [`src/pia/nodes/discovery.py`](../src/pia/nodes/discovery.py) | Suggest related tickers in the same asset class when possible (+ class skill) |
-| `analyst` | [`src/pia/nodes/analyst.py`](../src/pia/nodes/analyst.py) | Rule-based signals + optional LLM rationale polish (+ class/technical/news skills); `asset_class` on each signal |
-| `notifier` | [`src/pia/nodes/notifier.py`](../src/pia/nodes/notifier.py) | Telegram/email; lines grouped by Stocks / ETFs / ETCs |
-
-Graph nodes are wrapped with OpenTelemetry spans `pia.graph.<name>` when telemetry is enabled.
+A skipped scheduled run (all exchanges closed) keeps the previous analysis in `state.json`. Graph nodes get OpenTelemetry spans named `pia.monitor.<name>` when telemetry is enabled.
 
 ## Rules vs LLM (Monitor)
 
-Keep deterministic logic in code. In Monitor mode the LLM handles **classification and language only** — not chain-of-thought trading decisions. Lean Agent Skills are injected so wording and class policy stay aligned with Advisor (signals still come from rules).
+The action, confidence, target and stop always come from code ([`decide.py`](../src/pia/decide.py)). The LLM only turns headlines into a sentiment score and a short risk phrase, and Lean Agent Skills keep its wording aligned with the Advisor.
 
-```mermaid
-flowchart TB
-  rules[Code_rules_indicators_thresholds]
-  llm[LLM_get_llm]
-  skills[.agents_skills]
-  rules --> signals[BUY_SELL_HOLD_WATCH]
-  skills --> llm
-  llm --> polish[News_scores_discovery_JSON_rationale]
-  signals --> stateFile[state.json]
-  polish --> stateFile
-```
-
-- Monitor uses `get_llm()` — Ollama knobs `reasoning=False`, smaller `num_ctx` / `num_predict`.
-- Never enable Advisor-style reasoning inside Monitor nodes.
-- Skill selection: `select_monitor_skills()` in [`src/pia/skills/`](../src/pia/skills/) — class skills for the tickers in scope; technicals + news for analyst polish; news for sentiment scoring; class only for discovery.
+- Monitor uses `get_llm()`, with Ollama options `reasoning=False` and smaller `num_ctx` / `num_predict`.
+- When news scoring fails (for example, no LLM reachable), news is left out of the score and the run still completes.
+- Skill selection: `select_monitor_skills()` in [`src/pia/skills/`](../src/pia/skills/) picks the class skills plus news-sentiment for the news step.
 
 ## Asset classes
 
@@ -185,7 +164,7 @@ Runtime Agent Skills ([agentskills.io](https://agentskills.io/specification)) li
 | Path | Activation |
 |------|------------|
 | **Advisor** | `select_skills()` by asset class and question intent |
-| **Monitor** | `select_monitor_skills()` — lean subset for news / discovery / analyst polish LLM calls |
+| **Monitor** | `select_monitor_skills()`: a lean subset for the batched news-scoring call |
 
 Shared catalog: `stock-analysis`, `etf-analysis`, `etc-analysis`, `market-technicals`, `news-sentiment`.
 

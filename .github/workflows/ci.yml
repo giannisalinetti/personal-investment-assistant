@@ -38,8 +38,8 @@ jobs:
         run: |
           docker run --rm pia:ci python -c "
           import importlib
-          for m in ['pia.web.app', 'pia.main', 'pia.run_once', 'pia.run_graph',
-                    'pia.console', 'pia.run_advisor', 'pia.run_market_spike']:
+          for m in ['pia.web.app', 'pia.main', 'pia.run_once', 'pia.graphs.monitor', 'pia.graphs.moves',
+                    'pia.console', 'pia.run_advisor']:
               importlib.import_module(m)
           print('imports ok')
           "

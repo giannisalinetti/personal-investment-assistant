@@ -13,3 +13,5 @@ data/advisor/history.json
 data/watchlists_override.json
 logs/*.log
 !logs/.gitkeep
+data/pia.db
+data/pia.db-*

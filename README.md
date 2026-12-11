@@ -121,6 +121,43 @@ make check             # ruff + mypy + pytest (dev group installed by uv sync)
 
 Short pointers: [docker/README.md](docker/README.md), [deploy/k8s/README.md](deploy/k8s/README.md). Product spec: [SPEC.md](SPEC.md).
 
+## What the Monitor sends
+
+Each instrument gets one explicit call, **BUY / HOLD / TRIM / SELL**. TRIM and SELL mean "if you hold it". The call comes from deterministic rules over analyst consensus and targets, technicals, trend and news sentiment. The LLM only scores headlines.
+
+```
+PIA · Fri 11 Dec · 17:30 · 2 actions
+
+🟢 BUY
+MSFT    $440 → $637 (+45%)  conf Med
+        target +45% · 55/58 analysts Buy
+VWCE.DE €165  conf Med
+        pullback in uptrend (-5%)
+
+⚪ HOLD  AAPL IBM NVDA SPY SLV
+
+Not financial advice.
+```
+
+- **08:00 / 13:00:** sends only when a ticker's action changes, for example "TSLA TRIM (was HOLD)".
+- **17:30:** always sends the full digest.
+- **Manual runs** (dashboard **Refresh Monitor**, `pia-run`, `pia-graph`): always send the full digest. `--quiet` refreshes without sending; `--print` writes the digest to stdout.
+
+### Price chart and notable moves
+
+Click a dashboard row to see its price chart. **1D** and **1W** show 5-minute bars, and 1D adds a previous-close line. **1M–1Y** show the daily close with EMA 50 and EMA 200. Every range shows the analyst target and the stop.
+
+- **Markers:** ▲/▼ markers show the range's largest daily moves, at most 8 of them. A day counts when its move is at least 3% and at least 2.5× the stock's recent daily volatility.
+- **Move details:** clicking a marker, or a chip under the chart, shows:
+  - the benchmark's move that day (S&P 500, DAX, AEX, FTSE 100 or CAC 40, by listing), with the move labelled *stock-specific* or *mostly market-wide*;
+  - an *Earnings news* tag when the headlines are about results;
+  - the most relevant Google News headlines from that session and the one before;
+  - a one-line **likely driver** written by the LLM from those headlines only, or "No clear catalyst".
+- **Caveat:** the explanation shows that the news and the move happened together, not that the news caused it.
+- **Cache:** explanations are cached in `data/pia.db`.
+
+A ticker that Yahoo Finance has no data for shows as **NO DATA**. One added in Settings after the last run shows as **PENDING**.
+
 ## Watchlists
 
 Edit separate files under `watchlists/`:

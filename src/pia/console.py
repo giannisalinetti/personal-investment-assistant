@@ -15,118 +15,36 @@ from rich.text import Text
 
 from pia.cli import command_parser
 from pia.config import settings
-from pia.nodes.notifier import format_suggestion_line
-from pia.state_persistence import load_state, state_age_hours
+from pia.state_persistence import load_state, stale_state_warning, state_age_hours
 
 REFRESH_SECONDS = 10
-SIGNAL_EMOJI = {"BUY": "🟢", "SELL": "🔴", "WATCH": "🟡", "HOLD": "⚪"}
-
-
-def _signal_style(signal: str) -> str:
-    return {
-        "BUY": "green",
-        "SELL": "red",
-        "WATCH": "yellow",
-        "HOLD": "white",
-    }.get(signal, "white")
-
-
-def _format_last_run(document: dict) -> str:
-    last_run = document.get("last_run", "unknown")
-    run_type = document.get("run_type", "manual")
-    if document.get("skipped"):
-        return f"{last_run} — skipped ({run_type})"
-    return f"{last_run} — {run_type}"
 
 
 def _render_dashboard(document: dict | None) -> Panel:
     if document is None:
         body = Text(
-            "No state.json found. Run `uv run pia-graph` or wait for a scheduled pia-run.",
-            style="yellow",
+            "No state.json found. Run `uv run pia-graph` or wait for a scheduled pia-run.", style="yellow"
         )
         return Panel(body, title="Personal Investment Assistant", border_style="red")
 
-    banner = Text()
+    lines: list[Text] = []
     age = state_age_hours(document)
-    if age is None:
-        banner.append("⚠ State timestamp invalid\n", style="bold yellow")
-    elif age > settings.ADVISOR_STALE_STATE_HOURS:
-        banner.append(
-            f"⚠ State is stale ({age:.1f}h old)\n",
-            style="bold yellow",
-        )
-
-    header = Text.assemble(
-        ("Model: ", "dim"),
-        (document.get("model", settings.OLLAMA_MODEL), "cyan"),
-        ("  │  Watchlist: ", "dim"),
-        (str(document.get("watchlist_count", "—")), "cyan"),
-        (" tickers\n", "dim"),
-        ("Last run: ", "dim"),
-        (_format_last_run(document), "white"),
+    if age is None or age > settings.ADVISOR_STALE_STATE_HOURS:
+        lines.append(Text(stale_state_warning(document) or "State timestamp invalid", style="bold yellow"))
+    run = f"{document.get('last_run', 'unknown')} · {document.get('run_type', 'manual')}"
+    if document.get("skipped"):
+        run += " (skipped: markets closed, showing previous analysis)"
+    lines.append(
+        Text.assemble(("Last run: ", "bold"), run, ("  Model: ", "bold"), document.get("model", "?"))
     )
-
-    signal_lines: list[Text] = []
-    for asset_class, label in (("stock", "Stocks"), ("etf", "ETFs"), ("etc", "ETCs")):
-        class_signals = [
-            s for s in document.get("signals", []) if s.get("asset_class", "stock") == asset_class
-        ]
-        signal_lines.append(Text(f"\n{label}", style="bold underline"))
-        if not class_signals:
-            signal_lines.append(Text("  (none)", style="dim"))
-            continue
-        for signal in class_signals:
-            emoji = SIGNAL_EMOJI.get(signal.get("signal", "HOLD"), "⚪")
-            ticker = signal.get("ticker", "?")
-            sig_label = signal.get("signal", "HOLD")
-            confidence = signal.get("confidence", "—")
-            rationale = signal.get("rationale", "")
-            line = Text()
-            line.append(f"  {emoji} {ticker:<8} ", style="bold")
-            line.append(f"{sig_label:<5} ", style=_signal_style(sig_label))
-            line.append(f"{confidence:<6} ", style="dim")
-            line.append(rationale)
-            signal_lines.append(line)
-
-    if not document.get("signals"):
-        signal_lines = [Text("  No signals in last run.", style="dim")]
-
-    suggestions = document.get("suggestions", [])
-    suggestion_lines = [Text(format_suggestion_line(item).strip()) for item in suggestions]
-    if not suggestion_lines:
-        suggestion_lines = [Text("  None", style="dim")]
-
-    note = document.get("watchlist_note")
-    note_text = Text(note if note else "None", style="white" if note else "dim")
-
-    errors = document.get("errors", [])
-    error_text = Text(
-        "; ".join(errors) if errors else "none",
-        style="yellow" if errors else "dim",
-    )
-
+    lines.append(Text(""))
+    lines.append(Text(document.get("digest") or "No calls yet (pre-v2 state: run the Monitor once)."))
+    errors = document.get("errors") or []
+    if errors:
+        lines += [Text(""), Text("Errors: " + "; ".join(errors), style="yellow")]
     now = datetime.now(ZoneInfo(settings.TIMEZONE)).strftime("%H:%M %Z")
-    footer = Text(f"Updated {now}  │  Refresh: {REFRESH_SECONDS}s  │  [q] quit", style="dim")
-
-    body = Group(
-        banner,
-        header,
-        Text(""),
-        Text("Watchlist signals — last run", style="bold underline"),
-        *signal_lines,
-        Text(""),
-        Text("💡 Suggested", style="bold"),
-        *suggestion_lines,
-        Text(""),
-        Text("Watchlist note", style="bold"),
-        note_text,
-        Text(""),
-        Text.assemble(("Errors: ", "bold"), error_text),
-        Text(""),
-        footer,
-    )
-    return Panel(body, title="Personal Investment Assistant", border_style="blue")
+    lines += [Text(""), Text(f"Updated {now}  │  Refresh: {REFRESH_SECONDS}s  │  [q] quit", style="dim")]
+    return Panel(Group(*lines), title="Personal Investment Assistant", border_style="blue")
 
 
 def _wait_for_quit(stop_event: threading.Event) -> None:
