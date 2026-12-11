@@ -864,3 +864,5 @@ code {
 .move-headlines { margin: 0.3rem 0; padding-left: 1.1rem; font-size: 0.9rem; }
 .move-headlines li { margin: 0.2rem 0; }
 .move-note { font-size: 0.75rem; margin: 0.4rem 0 0; }
+.chart-summary { display: flex; align-items: baseline; gap: 0.6rem; margin-bottom: 0.3rem; font-size: 0.9rem; flex-wrap: wrap; }
+.chart-summary .muted { font-size: 0.8rem; }

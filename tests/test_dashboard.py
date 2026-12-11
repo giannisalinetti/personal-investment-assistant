@@ -114,16 +114,26 @@ async def test_intraday_payload_marks_daily_moves_on_visible_days(monkeypatch):
     async def history(ticker):
         return daily
 
-    async def intraday(ticker):
-        return _bars(["2026-12-10", "2026-12-11"])
+    calls = []
+
+    async def intraday(ticker, interval):
+        calls.append(interval)
+        bars = _bars(["2026-12-10", "2026-12-11"])
+        bars.attrs["previous_close"] = quoted
+        return bars
+
+    quoted = None
 
     monkeypatch.setattr(chart, "cached_history", history)
     monkeypatch.setattr(chart, "cached_intraday", intraday)
     payload = await chart.chart_payload("MSFT", "1d")
     assert payload["intraday"] is True and len(payload["points"]) == 78
     assert [m["d"] for m in payload["moves"]] == ["2026-12-11"]
-    assert payload["prev_close"] == round(float(daily["close"].iloc[-2]), 4)
+    assert payload["prev_close"] == round(float(daily["close"].iloc[-2]), 4)  # no quote: daily candle
+    quoted = 706.38
+    assert (await chart.chart_payload("MSFT", "1d"))["prev_close"] == 706.38  # broker-quoted close wins
     week = await chart.chart_payload("MSFT", "1w")
     assert len(week["points"]) == 2 * 78  # only two sessions of bars available
     assert "prev_close" not in week
+    assert calls[:2] == ["1m", "1m"] and calls[2] == "5m"  # 1D uses 1-minute bars, 1W 5-minute
     assert (await chart.chart_payload("MSFT", "1m"))["intraday"] is False

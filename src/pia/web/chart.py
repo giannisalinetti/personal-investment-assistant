@@ -12,6 +12,8 @@ from pia.tools.yfinance_tool import cached_history, cached_intraday
 # Daily ranges: number of sessions shown. Intraday ranges: sessions of 5-minute bars.
 DAILY_RANGES: dict[str, int] = {"1m": 21, "3m": 63, "6m": 126, "1y": 252}
 INTRADAY_RANGES: dict[str, int] = {"1d": 1, "1w": 5}
+# 1D matches broker day charts (1-minute bars); 1W stays readable at 5 minutes.
+INTRADAY_INTERVALS: dict[str, str] = {"1d": "1m", "1w": "5m"}
 RANGES: dict[str, int] = INTRADAY_RANGES | DAILY_RANGES
 
 # A "notable move": |daily return| >= max(MOVE_MIN_PCT, MOVE_SIGMAS x trailing 20d stdev).
@@ -110,7 +112,7 @@ async def chart_payload(ticker: str, range_key: str) -> dict | None:
     if frame is None or frame.empty:
         return None
     if range_key in INTRADAY_RANGES:
-        bars = await cached_intraday(ticker)
+        bars = await cached_intraday(ticker, INTRADAY_INTERVALS[range_key])
         if bars is None or bars.empty:
             return None
         points = build_intraday_series(bars, INTRADAY_RANGES[range_key])
@@ -118,7 +120,9 @@ async def chart_payload(ticker: str, range_key: str) -> dict | None:
         moves = detect_moves(frame, range_key, days={p["d"] for p in points})
         payload = {"ticker": ticker, "range": range_key, "intraday": True, "points": points, "moves": moves}
         if range_key == "1d" and points:
-            payload["prev_close"] = previous_close(frame, points[0]["d"])
+            # 1D is the latest session: Yahoo's quoted previous close is what brokers show.
+            quoted = bars.attrs.get("previous_close")
+            payload["prev_close"] = _round(quoted) if quoted else previous_close(frame, points[0]["d"])
         return payload
     return {
         "ticker": ticker,

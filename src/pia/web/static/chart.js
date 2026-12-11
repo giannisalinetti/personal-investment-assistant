@@ -27,9 +27,9 @@
     return div.innerHTML;
   }
 
-  function money(value, currency) {
+  function money(value, currency, digits) {
     if (value == null) return "—";
-    const digits = Math.abs(value) >= 100 ? 0 : 2;
+    if (digits == null) digits = Math.abs(value) >= 100 ? 0 : 2;
     const amount = Number(value).toLocaleString(undefined, {
       minimumFractionDigits: digits,
       maximumFractionDigits: digits,
@@ -140,6 +140,8 @@
       return;
     }
     const currency = levels.currency;
+    // Intraday moves are cents-level: show 2 decimals in readouts (axis stays rounded).
+    const fine = (v) => money(v, currency, payload.intraday ? 2 : undefined);
     const refs = [
       ["Prev close", payload.prev_close],
       ["Target", levels.target],
@@ -150,11 +152,22 @@
     const iw = width - PAD.left - PAD.right;
     const ih = HEIGHT - PAD.top - PAD.bottom;
 
+    // Fit the axis to the prices (and prev close), like broker charts. A target or stop
+    // far away would squash a 7% day into a sliver; nearby ones are pulled into view,
+    // distant ones become an edge note instead.
     const values = [];
     for (const p of points) for (const s of SERIES) if (p[s.key] != null) values.push(p[s.key]);
-    for (const [, v] of refs) values.push(v);
+    if (payload.prev_close != null) values.push(payload.prev_close);
     let lo = Math.min(...values);
     let hi = Math.max(...values);
+    const reach = (hi - lo) * 0.25;
+    const inView = (v) => v >= lo - reach && v <= hi + reach;
+    for (const [, v] of refs) {
+      if (inView(v)) {
+        lo = Math.min(lo, v);
+        hi = Math.max(hi, v);
+      }
+    }
     const pad = (hi - lo) * 0.06 || hi * 0.02 || 1;
     lo -= pad;
     hi += pad;
@@ -196,8 +209,14 @@
     });
     // Reference lines (under the data), labelled with name + value at the right end
     for (const [name, v] of refs) {
-      svg += `<line class="ref" x1="${PAD.left}" x2="${PAD.left + iw}" y1="${y(v)}" y2="${y(v)}"/>`;
-      svg += `<text class="ref-label" x="${PAD.left + iw + 6}" y="${y(v)}" dominant-baseline="middle">${name} ${esc(money(v, currency))}</text>`;
+      if (v >= lo && v <= hi) {
+        svg += `<line class="ref" x1="${PAD.left}" x2="${PAD.left + iw}" y1="${y(v)}" y2="${y(v)}"/>`;
+        svg += `<text class="ref-label" x="${PAD.left + iw + 6}" y="${y(v)}" dominant-baseline="middle">${name} ${esc(money(v, currency))}</text>`;
+      } else {
+        const above = v > hi;
+        const ey = above ? PAD.top + 4 : PAD.top + ih - 4;
+        svg += `<text class="ref-label" x="${PAD.left + iw + 6}" y="${ey}" dominant-baseline="middle">${above ? "↑" : "↓"} ${name} ${esc(money(v, currency))}</text>`;
+      }
     }
     // Series lines, EMAs first so Close sits on top
     for (const s of [...SERIES].reverse()) {
@@ -243,8 +262,18 @@
       if (entry) entry.hidden = !drawn;
     }
 
+    // 1D: day change against the previous close, as brokers headline it.
+    let summary = "";
+    if (payload.range === "1d" && payload.prev_close) {
+      const lastClose = points[last].c;
+      const change = (lastClose / payload.prev_close - 1) * 100;
+      summary = `<div class="chart-summary"><strong>${esc(fine(lastClose))}</strong>
+        <span class="move-pct ${change >= 0 ? "up" : "down"}">${change >= 0 ? "▲" : "▼"} ${pct(change)}</span>
+        <span class="muted">vs prev close ${esc(fine(payload.prev_close))} · regular session, 1-min bars</span></div>`;
+    }
+
     const plot = host.querySelector(".chart-plot");
-    plot.innerHTML = `<svg viewBox="0 0 ${width} ${HEIGHT}" width="100%" height="${HEIGHT}" tabindex="0" role="img"
+    plot.innerHTML = `${summary}<svg viewBox="0 0 ${width} ${HEIGHT}" width="100%" height="${HEIGHT}" tabindex="0" role="img"
         aria-label="${esc(payload.ticker)} daily close with EMA 50 and EMA 200 — arrow keys to inspect, Enter on a marked move for news">${svg}</svg>
       <div class="chart-tip" hidden></div>`;
 
@@ -278,9 +307,9 @@
         }
       }
       let rows = SERIES.filter((s) => p[s.key] != null || points.some((q) => q[s.key] != null)).map(
-        (s) => `<div><span class="swatch ${s.cls}"></span>${s.label}<b>${esc(money(p[s.key], currency))}</b></div>`
+        (s) => `<div><span class="swatch ${s.cls}"></span>${s.label}<b>${esc(fine(p[s.key]))}</b></div>`
       ).join("");
-      rows += refs.map(([name, v]) => `<div><span class="swatch ref"></span>${name}<b>${esc(money(v, currency))}</b></div>`).join("");
+      rows += refs.map(([name, v]) => `<div><span class="swatch ref"></span>${name}<b>${esc(fine(v))}</b></div>`).join("");
       const move = moveAt.get(current);
       if (move) rows += `<div class="tip-move">${move.pct >= 0 ? "▲" : "▼"} ${pct(move.pct)} day · click for news</div>`;
       const stamp = new Date(p.d + "T00:00:00").toLocaleDateString() + (p.t ? ` ${p.t.slice(11)}` : "");
@@ -291,6 +320,7 @@
       const px = cx * scale;
       const left = px + 12 + tip.offsetWidth > plot.clientWidth ? px - 12 - tip.offsetWidth : px + 12;
       tip.style.left = `${Math.max(0, left)}px`;
+      tip.style.top = `${svgEl.offsetTop + 8}px`;
     }
 
     function hide() {
@@ -375,7 +405,7 @@
       <tbody>${points
         .slice()
         .reverse()
-        .map((p) => `<tr><td>${esc(p.t ? p.t.replace("T", " ") : p.d)}</td>${columns.map((s) => `<td>${esc(money(p[s.key], currency))}</td>`).join("")}</tr>`)
+        .map((p) => `<tr><td>${esc(p.t ? p.t.replace("T", " ") : p.d)}</td>${columns.map((s) => `<td>${esc(fine(p[s.key]))}</td>`).join("")}</tr>`)
         .join("")}</tbody></table></div></details>`;
   }
 

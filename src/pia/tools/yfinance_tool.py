@@ -125,32 +125,40 @@ async def cached_history(ticker: str) -> pd.DataFrame | None:
 
 
 INTRADAY_TTL_S = 2 * 60
-INTRADAY_PERIOD = "5d"
-INTRADAY_INTERVAL = "5m"
-_intraday_cache: dict[str, tuple[float, pd.DataFrame | None]] = {}
+INTRADAY_PERIOD = "5d"  # Yahoo serves 1-minute bars for the last 7 days
+_intraday_cache: dict[tuple[str, str], tuple[float, pd.DataFrame | None]] = {}
 
 
-def _fetch_intraday_sync(ticker: str) -> pd.DataFrame | None:
-    """Last 5 sessions of 5-minute bars (exchange-local timestamps), first venue with data."""
+def _fetch_intraday_sync(ticker: str, interval: str) -> pd.DataFrame | None:
+    """Last 5 sessions of regular-hours bars (exchange-local timestamps), first venue with data.
+
+    ``frame.attrs["previous_close"]`` holds Yahoo's quoted previous close (the official
+    close brokers show), which can differ slightly from the daily candle's last trade.
+    """
     for candidate in yahoo_ticker_candidates(ticker):
-        history = yf.Ticker(candidate).history(
-            period=INTRADAY_PERIOD, interval=INTRADAY_INTERVAL, auto_adjust=True
-        )
+        handle = yf.Ticker(candidate)
+        history = handle.history(period=INTRADAY_PERIOD, interval=interval, auto_adjust=True)
         if history.empty:
             continue
         frame = history.rename(columns={"Close": "close"})[["close"]].dropna()
-        if not frame.empty:
-            return frame
+        if frame.empty:
+            continue
+        try:
+            frame.attrs["previous_close"] = float(handle.fast_info["previousClose"])
+        except Exception:  # quote endpoint is best-effort; callers fall back to daily candles
+            frame.attrs["previous_close"] = None
+        return frame
     return None
 
 
-async def cached_intraday(ticker: str) -> pd.DataFrame | None:
-    """5-minute bars for the 1D / 1W chart (2 min in-memory TTL, misses cached too)."""
-    hit = _intraday_cache.get(ticker)
+async def cached_intraday(ticker: str, interval: str = "5m") -> pd.DataFrame | None:
+    """Intraday bars for the 1D / 1W chart (2 min in-memory TTL, misses cached too)."""
+    key = (ticker, interval)
+    hit = _intraday_cache.get(key)
     if hit and time.monotonic() - hit[0] < INTRADAY_TTL_S:
         return hit[1]
-    frame = await asyncio.to_thread(_fetch_intraday_sync, ticker)
-    _intraday_cache[ticker] = (time.monotonic(), frame)
+    frame = await asyncio.to_thread(_fetch_intraday_sync, ticker, interval)
+    _intraday_cache[key] = (time.monotonic(), frame)
     return frame
 
 
