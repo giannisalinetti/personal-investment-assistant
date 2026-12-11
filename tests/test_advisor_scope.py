@@ -6,8 +6,8 @@ import asyncio
 import unittest
 from unittest import mock
 
-from src.config import WatchlistEntry
-from src.nodes.advisor import (
+from pia.config import WatchlistEntry
+from pia.nodes.advisor import (
     asks_period_performance,
     filter_entries_by_asset_class,
     filter_history_for_scope,
@@ -83,12 +83,12 @@ class PeriodPerformanceTests(unittest.TestCase):
         self.assertIn("ADVISOR_FETCH_QUOTES", reply)
 
     def test_short_circuit_only_when_tools_disabled(self) -> None:
-        from src.nodes.advisor import advisor_respond
+        from pia.nodes.advisor import advisor_respond
 
         watchlist = [_entry("QQQ", "etf"), _entry("MU", "stock")]
         state = {"last_run": "t", "signals": [], "suggestions": [], "errors": []}
 
-        with mock.patch("src.nodes.advisor.settings") as settings_mock:
+        with mock.patch("pia.nodes.advisor.settings") as settings_mock:
             settings_mock.ADVISOR_FETCH_QUOTES = False
             reply = asyncio.run(
                 advisor_respond(
@@ -103,25 +103,25 @@ class PeriodPerformanceTests(unittest.TestCase):
         self.assertNotIn("MU", reply)
 
         with (
-            mock.patch("src.nodes.advisor.settings") as settings_mock,
+            mock.patch("pia.nodes.advisor.settings") as settings_mock,
             mock.patch(
-                "src.nodes.advisor.resolve_advisor_targets",
+                "pia.nodes.advisor.resolve_advisor_targets",
                 new=mock.AsyncMock(return_value=([], None, None)),
             ),
             mock.patch(
-                "src.nodes.advisor._fetch_fresh_headlines",
+                "pia.nodes.advisor._fetch_fresh_headlines",
                 new=mock.AsyncMock(return_value=({}, [])),
             ),
             mock.patch(
-                "src.nodes.advisor._fetch_valuation_metrics",
+                "pia.nodes.advisor._fetch_valuation_metrics",
                 new=mock.AsyncMock(return_value=({}, [])),
             ),
-            mock.patch("src.nodes.advisor.select_skills", return_value=[]),
-            mock.patch("src.nodes.advisor.format_skills_block", return_value=""),
-            mock.patch("src.nodes.advisor.activated_skill_names", return_value=[]),
-            mock.patch("src.nodes.advisor.stale_state_warning", return_value=None),
+            mock.patch("pia.nodes.advisor.select_skills", return_value=[]),
+            mock.patch("pia.nodes.advisor.format_skills_block", return_value=""),
+            mock.patch("pia.nodes.advisor.activated_skill_names", return_value=[]),
+            mock.patch("pia.nodes.advisor.stale_state_warning", return_value=None),
             mock.patch(
-                "src.nodes.advisor.asyncio.to_thread",
+                "pia.nodes.advisor.asyncio.to_thread",
                 new=mock.AsyncMock(return_value="SPY led at +1.2% via tool"),
             ) as to_thread,
         ):

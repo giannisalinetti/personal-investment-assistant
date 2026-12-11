@@ -9,10 +9,10 @@ from unittest import mock
 import pandas as pd
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
-from src.advisor_tool_loop import invoke_with_tools
-from src.config import WatchlistEntry
-from src.tools.performance_tool import get_performance, rank_performance
-from src.tools.quote_tool import get_quote
+from pia.advisor_tool_loop import invoke_with_tools
+from pia.config import WatchlistEntry
+from pia.tools.performance_tool import get_performance, rank_performance
+from pia.tools.quote_tool import get_quote
 
 
 class GetQuoteToolTests(unittest.TestCase):
@@ -29,7 +29,7 @@ class GetQuoteToolTests(unittest.TestCase):
             "currency": "USD",
             "as_of": "2026-07-18T12:00:00+00:00",
         }
-        with mock.patch("src.tools.quote_tool._fetch_quote_sync", return_value=fake):
+        with mock.patch("pia.tools.quote_tool._fetch_quote_sync", return_value=fake):
             raw = get_quote.invoke({"ticker": "aapl"})
         payload = json.loads(raw)
         self.assertEqual(payload["ticker"], "AAPL")
@@ -49,7 +49,7 @@ class PerformanceToolTests(unittest.TestCase):
             index=pd.to_datetime(["2026-07-10", "2026-07-17"]),
         )
         with mock.patch(
-            "src.tools.performance_tool._fetch_history_closes",
+            "pia.tools.performance_tool._fetch_history_closes",
             return_value=closes,
         ):
             raw = get_performance.invoke({"ticker": "qqq", "period": "1wk"})
@@ -85,9 +85,9 @@ class PerformanceToolTests(unittest.TestCase):
             }
 
         with (
-            mock.patch("src.tools.performance_tool.load_watchlists", return_value=watchlist),
+            mock.patch("pia.tools.performance_tool.load_watchlists", return_value=watchlist),
             mock.patch(
-                "src.tools.performance_tool._fetch_performance_sync",
+                "pia.tools.performance_tool._fetch_performance_sync",
                 side_effect=fake_perf,
             ),
         ):
@@ -122,9 +122,9 @@ class PerformanceToolTests(unittest.TestCase):
             }
 
         with (
-            mock.patch("src.tools.performance_tool.load_watchlists", return_value=watchlist),
+            mock.patch("pia.tools.performance_tool.load_watchlists", return_value=watchlist),
             mock.patch(
-                "src.tools.performance_tool._fetch_performance_sync",
+                "pia.tools.performance_tool._fetch_performance_sync",
                 side_effect=fake_perf,
             ),
         ):

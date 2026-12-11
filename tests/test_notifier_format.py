@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from src.nodes.notifier import format_notification
+from pia.nodes.notifier import format_notification
 
 
 class CompactNotificationTests(unittest.TestCase):

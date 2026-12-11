@@ -151,7 +151,7 @@ Readable walkthrough with diagrams: [`docs/agent_architecture.md`](docs/agent_ar
 │  Commands: /brief  /ask  /status  /stop                         │
 └─────────────────────────────────────────────────────────────────┘
 
-[Console — src/console.py]
+[Console — src/pia/console.py]
 (separate process, reads state.json, read-only)
 ```
 
@@ -227,18 +227,18 @@ Advisor output is **deliberative narrative** — trade-offs, assumptions, and co
 
 ```python
 class AgentState(TypedDict):
-    watchlist: list[str]           # user-defined ticker symbols
-    discovered: list[dict]         # correlated instruments suggested by Discovery node
-    market_data: dict              # raw OHLCV + indicators per ticker (watchlist only)
-    news_items: list[dict]         # headlines, source, sentiment score
-    signals: list[dict]            # per-ticker signals with rationale
-    suggestions: list[dict]        # discovery output (validated tickers)
-    watchlist_note: str | None     # optional cross-ticker comparison (no holdings)
+    watchlist: list[str]  # user-defined ticker symbols
+    discovered: list[dict]  # correlated instruments suggested by Discovery node
+    market_data: dict  # raw OHLCV + indicators per ticker (watchlist only)
+    news_items: list[dict]  # headlines, source, sentiment score
+    signals: list[dict]  # per-ticker signals with rationale
+    suggestions: list[dict]  # discovery output (validated tickers)
+    watchlist_note: str | None  # optional cross-ticker comparison (no holdings)
     notification_sent: bool
     run_timestamp: str
-    run_type: str                  # "pre_market" | "midday" | "end_of_day"
-    skipped: bool                  # True if market closed
-    errors: list[str]              # non-fatal errors to include in report
+    run_type: str  # "pre_market" | "midday" | "end_of_day"
+    skipped: bool  # True if market closed
+    errors: list[str]  # non-fatal errors to include in report
 ```
 
 ---
@@ -284,7 +284,7 @@ uv add langgraph langchain-core langchain-ollama yfinance pandas-ta \
        apscheduler pydantic-settings pyyaml rich httpx
 uv run pia-graph                 # manual Monitor run (development)
 uv run pia-run --run-type manual # scheduled Monitor entry point
-uv run python src/console.py     # console (separate terminal)
+uv run python src/pia/console.py     # console (separate terminal)
 uv run pia-advisor               # interactive advisor CLI (phase 2)
 uv run pia-bot                   # long-running daemon: Telegram (phase 2)
 uv run pia-web                   # browser UI (phase 4)
@@ -294,7 +294,7 @@ uv run pia-web                   # browser UI (phase 4)
 
 ## LLM — Interchangeable Model
 
-The model is configured via `.env` and never hardcoded. All LLM access goes through `src/llm.py` — the **only** place where chat models are instantiated (today: `ChatOllama`; Phase 4.5: provider factory returning LangChain `BaseChatModel`).
+The model is configured via `.env` and never hardcoded. All LLM access goes through `src/pia/llm.py` — the **only** place where chat models are instantiated (today: `ChatOllama`; Phase 4.5: provider factory returning LangChain `BaseChatModel`).
 
 **Inference backends (current and planned):**
 
@@ -307,9 +307,10 @@ The model is configured via `.env` and never hardcoded. All LLM access goes thro
 Two factory functions separate Monitor speed from Advisor depth:
 
 ```python
-# src/llm.py
+# src/pia/llm.py
 from langchain_ollama import ChatOllama
-from src.config import settings
+from pia.config import settings
+
 
 def get_llm(temperature: float = 0.1) -> ChatOllama:
     """Monitor pipeline — reasoning OFF, small context, short output."""
@@ -321,6 +322,7 @@ def get_llm(temperature: float = 0.1) -> ChatOllama:
         num_ctx=settings.OLLAMA_NUM_CTX,
         num_predict=settings.OLLAMA_NUM_PREDICT,
     )
+
 
 def get_advisor_llm(temperature: float = 0.3) -> ChatOllama:
     """Advisor mode — reasoning ON, larger context for deliberation."""
@@ -350,7 +352,7 @@ OLLAMA_MODEL=qwen3:8b     # default — fast Monitor runs, capable Advisor with 
 # OLLAMA_MODEL=qwen2.5:7b # stable fallback if Qwen3 issues
 ```
 
-**Never instantiate chat models outside `src/llm.py`.**  
+**Never instantiate chat models outside `src/pia/llm.py`.**  
 **Never enable reasoning in Monitor pipeline nodes** (`news_analyst`, `discovery`, `analyst`).
 
 ### Phase 4.5 — Provider abstraction ✅
@@ -398,7 +400,7 @@ personal-investment-assistant/
 │   ├── state.json                # Monitor output — Advisor + console read this
 │   └── advisor/                  # Phase 3 — persisted conversation history
 │       └── history.json
-└── src/
+└── src/pia/
     ├── run_graph.py              # manual CLI — `uv run pia-graph`
     ├── run_once.py               # scheduled CLI — `uv run pia-run`
     ├── run_advisor.py            # interactive advisor CLI (phase 2) — `uv run pia-advisor`
@@ -557,10 +559,10 @@ Multi-turn conversation referencing prior Monitor state and earlier messages in 
 async def advisor_respond(
     *,
     question: str,
-    state: dict,           # loaded from state.json
+    state: dict,  # loaded from state.json
     watchlist: list[WatchlistEntry],
-    history: list[dict],   # optional conversation turns
-    mode: str = "ask",     # "ask" | "brief"
+    history: list[dict],  # optional conversation turns
+    mode: str = "ask",  # "ask" | "brief"
 ) -> str:
     """Single entry point for all Advisor LLM calls — uses get_advisor_llm()."""
 ```
@@ -607,7 +609,7 @@ Phase 3 adds **persisted** memory, **proactive** brief delivery, **live quotes**
 
 ### Phase 3+ — valuation metrics (Advisor only)
 
-- **`src/tools/fundamentals_tool.py`** — on-demand yfinance fetch of trailing P/E, forward P/E, and PEG
+- **`src/pia/tools/fundamentals_tool.py`** — on-demand yfinance fetch of trailing P/E, forward P/E, and PEG
 - Wired into `advisor_respond()` as a **Valuation metrics** prompt block (parallel to live quotes)
 - Fetched for `/brief` (full watchlist) and `/ask` (tickers targeted for the question)
 - **Not** used by the Monitor pipeline — fundamentals change slowly and are irrelevant to scheduled signal alerts
@@ -667,10 +669,7 @@ async def status_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if str(update.effective_chat.id) != settings.TELEGRAM_CHAT_ID:
         return
     jobs = scheduler.get_jobs()
-    next_runs = "\n".join(
-        f"  • {job.name}: {job.next_run_time.strftime('%H:%M')}"
-        for job in jobs
-    )
+    next_runs = "\n".join(f"  • {job.name}: {job.next_run_time.strftime('%H:%M')}" for job in jobs)
     msg = (
         f"🤖 Personal Investment Assistant — Running\n\n"
         f"⏱ Next runs (CET):\n{next_runs}\n\n"
@@ -731,11 +730,11 @@ The LLM receives the watchlist and returns structured JSON — sector peers, the
 
 ```python
 {
-  "ticker": "SMH",
-  "name": "VanEck Semiconductor ETF",
-  "reason": "High overlap with AAPL and MSFT — semiconductor exposure relevant to your watchlist",
-  "type": "SUGGESTION",          # always SUGGESTION, never treated as watchlist
-  "confidence": "HIGH" | "MEDIUM"
+    "ticker": "SMH",
+    "name": "VanEck Semiconductor ETF",
+    "reason": "High overlap with AAPL and MSFT — semiconductor exposure relevant to your watchlist",
+    "type": "SUGGESTION",  # always SUGGESTION, never treated as watchlist
+    "confidence": "HIGH" | "MEDIUM",
 }
 ```
 
@@ -758,14 +757,14 @@ The LLM receives the watchlist and returns structured JSON — sector peers, the
 
 ---
 
-## Terminal Console (`src/console.py`)
+## Terminal Console (`src/pia/console.py`)
 
 A live read-only dashboard rendered with `rich` in a separate terminal. It reads `data/state.json` written by the scheduler after each run — no coupling to the service process.
 
 ### Launch
 
 ```bash
-uv run python src/console.py
+uv run python src/pia/console.py
 ```
 
 `q` quits the console only — Compose / `pia-web` / `pia-bot` keep running.
@@ -1052,7 +1051,7 @@ PIA_WEB_TOKEN=
 # ANTHROPIC_API_KEY=
 # OPENAI_API_KEY=
 # GOOGLE_API_KEY=
-# ANTHROPIC_ADVISOR_MODEL=claude-sonnet-4-20250514
+# ANTHROPIC_ADVISOR_MODEL=claude-sonnet-5-5
 
 # Phase 5 — vLLM (OpenAI-compatible server)
 # LLM_BASE_URL=http://vllm:8000/v1
@@ -1184,7 +1183,7 @@ Phase 3 turns the Phase 2 Advisor from a dev tool into a **daily driver**: memor
 ```
 
 - Cap at `ADVISOR_HISTORY_MAX_TURNS` (default 20 turns = 10 exchanges)
-- Shared loader used by `pia-advisor` and `pia-bot` (`src/advisor_history.py`)
+- Shared loader used by `pia-advisor` and `pia-bot` (`src/pia/advisor_history.py`)
 - `/clear` command (Telegram + CLI) resets history
 
 ### 2. Proactive `/brief` after pre-market run
@@ -1211,7 +1210,7 @@ PROACTIVE_BRIEF_VIA=telegram   # telegram | email | both
 
 **Design:**
 
-- Add `src/tools/quote_tool.py` — lightweight yfinance fetch (latest price, day change %, volume, as-of timestamp)
+- Add `src/pia/tools/quote_tool.py` — lightweight yfinance fetch (latest price, day change %, volume, as-of timestamp)
 - Advisor calls `fetch_quotes(tickers)` for mentioned watchlist symbols before building the prompt
 - Inject a **Live quotes** block alongside existing **Fresh headlines** and **Useful links**
 - Quotes are **facts from yfinance** — LLM must not invent prices when this block is present
@@ -1223,7 +1222,7 @@ PROACTIVE_BRIEF_VIA=telegram   # telegram | email | both
 
 **Design:**
 
-- Add `src/tools/fundamentals_tool.py` — yfinance fetch of trailing P/E, forward P/E, and PEG
+- Add `src/pia/tools/fundamentals_tool.py` — yfinance fetch of trailing P/E, forward P/E, and PEG
 - Advisor calls `fetch_fundamentals_batch(tickers)` before building the prompt (parallel with live quotes)
 - Inject a **Valuation metrics** block — facts from yfinance; LLM must not invent P/E or PEG when absent
 - Scope: `/brief` → full watchlist; `/ask` → tickers targeted for the question (mentioned symbols, ad-hoc tickers)
@@ -1243,11 +1242,11 @@ PROACTIVE_BRIEF_VIA=telegram   # telegram | email | both
 
 ### Phase 3 build steps
 
-24. `src/advisor_history.py` — load/save/clear persisted turns
+24. `src/pia/advisor_history.py` — load/save/clear persisted turns
 25. Wire history into `run_advisor.py` and `bot/telegram_handlers.py`; add `/clear`
-26. `src/tools/quote_tool.py` — on-demand quote fetch; wire into `advisor.py`
+26. `src/pia/tools/quote_tool.py` — on-demand quote fetch; wire into `advisor.py`
 27. Proactive brief hook in `run_once.py` + config flags
-28. `src/tools/fundamentals_tool.py` — on-demand P/E and PEG; Advisor prompt block only
+28. `src/pia/tools/fundamentals_tool.py` — on-demand P/E and PEG; Advisor prompt block only
 29. Document Compose home packaging for `pia-bot` / `pia-web` (final deploy step for Advisor)
 30. Manual smoke tests — Phase 3 checklist
 
@@ -1297,7 +1296,7 @@ Browser  ←HTTP→  pia-web (FastAPI or Starlette)
 
 - **Backend:** FastAPI + uvicorn (add to `pyproject.toml`)
 - **Frontend:** lightweight — server-rendered Jinja2 + HTMX, or small static SPA (no heavy build chain required for v1)
-- **Entry point:** `uv run pia-web` → `src/web/app.py`
+- **Entry point:** `uv run pia-web` → `src/pia/web/app.py`
 
 ### Deployment
 
@@ -1308,7 +1307,7 @@ Browser  ←HTTP→  pia-web (FastAPI or Starlette)
 
 ### Phase 4 build steps
 
-36. `src/web/app.py` + routes — state and advisor API
+36. `src/pia/web/app.py` + routes — state and advisor API
 37. Dashboard page (read `state.json`)
 38. Advisor chat page (POST ask/brief, SSE or poll for progress, full-length replies in UI)
 39. `pia-web` entry in `pyproject.toml`; config vars in `.env.example`
@@ -1323,7 +1322,7 @@ Phase 4.5 adds **opt-in** commercial LLM APIs for operators who want guaranteed 
 
 ### Goals
 
-- Provider factory in `src/llm.py` — `get_llm()` and `get_advisor_llm()` return LangChain chat models
+- Provider factory in `src/pia/llm.py` — `get_llm()` and `get_advisor_llm()` return LangChain chat models
 - Support **Anthropic** and **OpenAI-compatible** APIs (no Gemini in v1)
 - Independent Monitor vs Advisor provider and model selection
 - Document data leaving the machine when cloud is enabled (watchlist symbols, RSS headlines, `state.json` signals)
@@ -1341,7 +1340,7 @@ Phase 4.5 adds **opt-in** commercial LLM APIs for operators who want guaranteed 
 Monitor / Advisor nodes
         │
         ▼
-   src/llm.py  ──► PIA_LLM_*_PROVIDER
+   src/pia/llm.py  ──► PIA_LLM_*_PROVIDER
         ├── ollama  → ChatOllama (default)
         ├── anthropic → ChatAnthropic
         └── openai / vllm / openai-compatible → ChatOpenAI (+ optional OPENAI_BASE_URL)
@@ -1357,7 +1356,7 @@ Monitor / Advisor nodes
 
 ### Phase 4.5 build steps
 
-42. Refactor `src/llm.py` — provider enum, factories, config in `src/config.py` ✅
+42. Refactor `src/pia/llm.py` — provider enum, factories, config in `src/pia/config.py` ✅
 43. Add dependencies (`langchain-anthropic`, `langchain-openai`) in `pyproject.toml` ✅
 44. Map `max_tokens` / model IDs per provider; gate Ollama `reasoning` flag to Ollama backend only ✅
 45. Update web About and README with active provider(s) ✅
@@ -1419,7 +1418,7 @@ Split into **5a** (Compose) then **5b** (Kubernetes).
 
 47. `docker/Dockerfile` — multi-stage PIA image, non-root user, `uv` runtime ✅
 48. `docker/compose.yml` + stub/gpu overrides, ofelia, llm-stub ✅
-48a. `LLM_BASE_URL` / `VLLM_MODEL` aliases in `src/config.py` ✅
+48a. `LLM_BASE_URL` / `VLLM_MODEL` aliases in `src/pia/config.py` ✅
 48b. Stub smoke (`pia-run` → `state.json`) ✅
 
 **5b**
@@ -1446,7 +1445,7 @@ Split into **5a** (Compose) then **5b** (Kubernetes).
 - `yfinance` calls wrapped in `asyncio.to_thread()` (blocking library)
 - Type hints on all function signatures
 - Docstrings on all node functions and public tools
-- Never instantiate `ChatOllama` outside `src/llm.py`
+- Never instantiate `ChatOllama` outside `src/pia/llm.py`
 - Use `get_llm()` in Monitor nodes; use `get_advisor_llm()` only in `advisor.py`
 - Never enable `reasoning=True` in Monitor pipeline nodes
 - Never hardcode ticker symbols — always read from `watchlists/`
@@ -1476,7 +1475,7 @@ Split into **5a** (Compose) then **5b** (Kubernetes).
 
 14. `docker/` Compose stack — `pia-web` APScheduler + `pia-bot` (+ optional Ofelia)
 15. `deploy/k8s/` CronJobs for scheduled `pia-run` (cluster)
-16. `src/console.py` — rich terminal dashboard
+16. `src/pia/console.py` — rich terminal dashboard
 
 **Phase 2 — Advisor mode (decision support)** ✅
 
@@ -1501,7 +1500,7 @@ Split into **5a** (Compose) then **5b** (Kubernetes).
 
 **Phase 4 — Web application (browser UI)** ✅
 
-36. `src/web/` — FastAPI app + UI (`pia-web`)
+36. `src/pia/web/` — FastAPI app + UI (`pia-web`)
 37. Dashboard page (Monitor state from `state.json`)
 38. Advisor chat page (brief + ask, progress SSE/poll, useful links)
 39. Localhost binding, optional auth token, config in `.env`
@@ -1518,7 +1517,7 @@ Split into **5a** (Compose) then **5b** (Kubernetes).
 
 **Phase 4.5 — Optional cloud LLM (BYOK)** ✅
 
-42. Provider factory in `src/llm.py` + config
+42. Provider factory in `src/pia/llm.py` + config
 43. LangChain Anthropic / OpenAI deps in `pyproject.toml`
 44. Per-provider model IDs and Monitor/Advisor split
 45. Docs and About page for active provider

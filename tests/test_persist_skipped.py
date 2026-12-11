@@ -8,8 +8,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from src.state import initial_state
-from src.state_persistence import persist_state, state_to_document
+from pia.state import initial_state
+from pia.state_persistence import persist_state, state_to_document
 
 
 class PersistSkippedStateTests(unittest.TestCase):
@@ -43,12 +43,12 @@ class PersistSkippedStateTests(unittest.TestCase):
             state_path.write_text(json.dumps(prior), encoding="utf-8")
 
             with (
-                mock.patch("src.state_persistence.DATA_DIR", data_dir),
-                mock.patch("src.state_persistence.STATE_PATH", state_path),
-                mock.patch("src.state_persistence.STATE_TMP_PATH", data_dir / "state.json.tmp"),
-                mock.patch("src.state_persistence.load_watchlist", return_value=[]),
+                mock.patch("pia.state_persistence.DATA_DIR", data_dir),
+                mock.patch("pia.state_persistence.STATE_PATH", state_path),
+                mock.patch("pia.state_persistence.STATE_TMP_PATH", data_dir / "state.json.tmp"),
+                mock.patch("pia.state_persistence.load_watchlist", return_value=[]),
                 mock.patch(
-                    "src.state_persistence.watchlist_counts",
+                    "pia.state_persistence.watchlist_counts",
                     return_value={"stock": 0, "etf": 0, "etc": 0},
                 ),
             ):
@@ -66,9 +66,9 @@ class PersistSkippedStateTests(unittest.TestCase):
         state = initial_state([], run_type="midday")
         state["skipped"] = True
         with (
-            mock.patch("src.state_persistence.load_watchlist", return_value=[]),
+            mock.patch("pia.state_persistence.load_watchlist", return_value=[]),
             mock.patch(
-                "src.state_persistence.watchlist_counts",
+                "pia.state_persistence.watchlist_counts",
                 return_value={"stock": 0, "etf": 0, "etc": 0},
             ),
         ):

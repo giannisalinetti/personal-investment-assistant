@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from src.tools.telegram_format import to_telegram_html, to_telegram_plain
+from pia.tools.telegram_format import to_telegram_html, to_telegram_plain
 
 
 class TelegramHtmlTests(unittest.TestCase):

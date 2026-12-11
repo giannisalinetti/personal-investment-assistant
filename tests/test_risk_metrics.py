@@ -8,14 +8,14 @@ from unittest import mock
 
 import pandas as pd
 
-from src.tools.risk_metrics import (
+from pia.tools.risk_metrics import (
     annualized_std_pct,
     beta_vs_benchmark,
     compute_risk_metrics,
     daily_simple_returns,
     max_drawdown_pct,
 )
-from src.tools.risk_tool import get_risk, resolve_benchmark
+from pia.tools.risk_tool import get_risk, resolve_benchmark
 
 
 class RiskMetricsHelpersTests(unittest.TestCase):
@@ -64,7 +64,7 @@ class RiskMetricsHelpersTests(unittest.TestCase):
         self.assertLess(payload["max_drawdown_pct"], 0)
 
     def test_snapshot_market_row_includes_6mo_risk(self) -> None:
-        from src.tools.yfinance_tool import snapshot_market_row
+        from pia.tools.yfinance_tool import snapshot_market_row
 
         # 100 → 120 → 90 → 100 → MDD = -25%; non-constant returns → std present
         idx = pd.date_range("2025-01-01", periods=4, freq="B", tz="UTC")
@@ -96,12 +96,12 @@ class ResolveBenchmarkTests(unittest.TestCase):
 
     def test_euro_uses_vwce_when_on_watchlist(self) -> None:
         fake = [mock.Mock(ticker="VWCE.DE"), mock.Mock(ticker="QQQ")]
-        with mock.patch("src.tools.risk_tool.load_watchlists", return_value=fake):
+        with mock.patch("pia.tools.risk_tool.load_watchlists", return_value=fake):
             self.assertEqual(resolve_benchmark("EQQQ.DE"), "VWCE.DE")
 
     def test_euro_falls_back_to_spy_without_vwce(self) -> None:
         fake = [mock.Mock(ticker="EQQQ.DE")]
-        with mock.patch("src.tools.risk_tool.load_watchlists", return_value=fake):
+        with mock.patch("pia.tools.risk_tool.load_watchlists", return_value=fake):
             self.assertEqual(resolve_benchmark("EQQQ.DE"), "SPY")
 
 
@@ -122,7 +122,7 @@ class GetRiskToolTests(unittest.TestCase):
             "as_of": "2026-07-18",
             "observations": 250,
         }
-        with mock.patch("src.tools.risk_tool._fetch_risk_sync", return_value=fake):
+        with mock.patch("pia.tools.risk_tool._fetch_risk_sync", return_value=fake):
             raw = get_risk.invoke({"ticker": "qqq", "period": "1y"})
         payload = json.loads(raw)
         self.assertEqual(payload["ticker"], "QQQ")

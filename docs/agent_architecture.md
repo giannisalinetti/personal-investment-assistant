@@ -35,13 +35,13 @@ flowchart TB
 Both modes share:
 
 - Watchlists: [`watchlists/stock.yaml`](../watchlists/stock.yaml), [`etf.yaml`](../watchlists/etf.yaml), [`etc.yaml`](../watchlists/etc.yaml) (defaults; Compose mounts read-only)
-- Optional UI overrides: `data/watchlists_override.json` on the data volume — merged in [`src/config.py`](../src/config.py) `load_watchlists()` via [`src/watchlist_overlay.py`](../src/watchlist_overlay.py); edited from Web **Settings**
-- Persisted Monitor output: `data/state.json` ([`src/state_persistence.py`](../src/state_persistence.py)); market snapshots include 6mo `std_dev_ann_pct` / `max_drawdown_pct` (dashboard shows them for ETF/ETC expand panels; beta stays Advisor-only via `get_risk`)
-- LLM factory: [`src/llm.py`](../src/llm.py) (`ollama` | `anthropic` | `openai` / `vllm`)
+- Optional UI overrides: `data/watchlists_override.json` on the data volume — merged in [`src/pia/config.py`](../src/pia/config.py) `load_watchlists()` via [`src/pia/watchlist_overlay.py`](../src/pia/watchlist_overlay.py); edited from Web **Settings**
+- Persisted Monitor output: `data/state.json` ([`src/pia/state_persistence.py`](../src/pia/state_persistence.py)); market snapshots include 6mo `std_dev_ann_pct` / `max_drawdown_pct` (dashboard shows them for ETF/ETC expand panels; beta stays Advisor-only via `get_risk`)
+- LLM factory: [`src/pia/llm.py`](../src/pia/llm.py) (`ollama` | `anthropic` | `openai` / `vllm`)
 
 ## Monitor LangGraph
 
-Defined in [`src/graph.py`](../src/graph.py). One **class-aware** pipeline tags every signal with `asset_class` (`stock` | `etf` | `etc`). There are not three separate graphs.
+Defined in [`src/pia/graph.py`](../src/pia/graph.py). One **class-aware** pipeline tags every signal with `asset_class` (`stock` | `etf` | `etc`). There are not three separate graphs.
 
 ### Flow (markets open)
 
@@ -68,7 +68,7 @@ flowchart LR
   supervisor -->|skipped| endNode[END]
 ```
 
-The supervisor uses the market calendar ([`src/tools/market_calendar.py`](../src/tools/market_calendar.py)). When `skipped` is set, workers do not run. **Manual** runs (`run_type=manual`, including dashboard Refresh) bypass the calendar so operators can refresh last available data on weekends/holidays. Skipped *scheduled* runs preserve prior signals in `state.json` instead of wiping them.
+The supervisor uses the market calendar ([`src/pia/tools/market_calendar.py`](../src/pia/tools/market_calendar.py)). When `skipped` is set, workers do not run. **Manual** runs (`run_type=manual`, including dashboard Refresh) bypass the calendar so operators can refresh last available data on weekends/holidays. Skipped *scheduled* runs preserve prior signals in `state.json` instead of wiping them.
 
 ### Parallel fan-out
 
@@ -76,13 +76,13 @@ After `dispatch`, LangGraph `Send` runs three workers in parallel, then joins at
 
 | Node | Module | Responsibility |
 |------|--------|----------------|
-| `supervisor` | [`src/nodes/supervisor.py`](../src/nodes/supervisor.py) | Load watchlist, decide skip vs continue, seed state |
-| `dispatch` | [`src/graph.py`](../src/graph.py) | Pass-through; fan-out edge |
-| `market_data` | [`src/nodes/market_data.py`](../src/nodes/market_data.py) | OHLCV + indicators (RSI, MACD, EMA, Bollinger) per ticker |
-| `news_analyst` | [`src/nodes/news_analyst.py`](../src/nodes/news_analyst.py) | RSS / Google News; batched LLM sentiment scoring (+ lean skills) |
-| `discovery` | [`src/nodes/discovery.py`](../src/nodes/discovery.py) | Suggest related tickers in the same asset class when possible (+ class skill) |
-| `analyst` | [`src/nodes/analyst.py`](../src/nodes/analyst.py) | Rule-based signals + optional LLM rationale polish (+ class/technical/news skills); `asset_class` on each signal |
-| `notifier` | [`src/nodes/notifier.py`](../src/nodes/notifier.py) | Telegram/email; lines grouped by Stocks / ETFs / ETCs |
+| `supervisor` | [`src/pia/nodes/supervisor.py`](../src/pia/nodes/supervisor.py) | Load watchlist, decide skip vs continue, seed state |
+| `dispatch` | [`src/pia/graph.py`](../src/pia/graph.py) | Pass-through; fan-out edge |
+| `market_data` | [`src/pia/nodes/market_data.py`](../src/pia/nodes/market_data.py) | OHLCV + indicators (RSI, MACD, EMA, Bollinger) per ticker |
+| `news_analyst` | [`src/pia/nodes/news_analyst.py`](../src/pia/nodes/news_analyst.py) | RSS / Google News; batched LLM sentiment scoring (+ lean skills) |
+| `discovery` | [`src/pia/nodes/discovery.py`](../src/pia/nodes/discovery.py) | Suggest related tickers in the same asset class when possible (+ class skill) |
+| `analyst` | [`src/pia/nodes/analyst.py`](../src/pia/nodes/analyst.py) | Rule-based signals + optional LLM rationale polish (+ class/technical/news skills); `asset_class` on each signal |
+| `notifier` | [`src/pia/nodes/notifier.py`](../src/pia/nodes/notifier.py) | Telegram/email; lines grouped by Stocks / ETFs / ETCs |
 
 Graph nodes are wrapped with OpenTelemetry spans `pia.graph.<name>` when telemetry is enabled.
 
@@ -104,11 +104,11 @@ flowchart TB
 
 - Monitor uses `get_llm()` — Ollama knobs `reasoning=False`, smaller `num_ctx` / `num_predict`.
 - Never enable Advisor-style reasoning inside Monitor nodes.
-- Skill selection: `select_monitor_skills()` in [`src/skills/`](../src/skills/) — class skills for the tickers in scope; technicals + news for analyst polish; news for sentiment scoring; class only for discovery.
+- Skill selection: `select_monitor_skills()` in [`src/pia/skills/`](../src/pia/skills/) — class skills for the tickers in scope; technicals + news for analyst polish; news for sentiment scoring; class only for discovery.
 
 ## Asset classes
 
-- Entries carry `asset_class` from the file they were loaded from ([`src/config.py`](../src/config.py) `load_watchlists()`).
+- Entries carry `asset_class` from the file they were loaded from ([`src/pia/config.py`](../src/pia/config.py) `load_watchlists()`).
 - Fundamentals / P/E-style metrics are stock-oriented; ETF/ETC paths soften or skip valuation where N/A.
 - News queries are biased by class (company name vs ETF vs commodity wording).
 - Dashboard, console, and notifications present **sections per class**.
@@ -117,7 +117,7 @@ flowchart TB
 
 Advisor does **not** run inside the Monitor graph. It reads the latest `state.json`, may fetch headlines / optional fundamentals / indicator scans in Python, then calls `get_advisor_llm()` in a **tool-calling loop** so the model can request live data.
 
-Monitor still does **not** use LangChain `@tool` — its helpers under `src/tools/` are plain Python functions invoked by graph nodes.
+Monitor still does **not** use LangChain `@tool` — its helpers under `src/pia/tools/` are plain Python functions invoked by graph nodes.
 
 ```mermaid
 flowchart TB
@@ -136,23 +136,23 @@ flowchart TB
 
 | Surface | Entry |
 |---------|--------|
-| Core | [`src/nodes/advisor.py`](../src/nodes/advisor.py) `advisor_respond()` |
-| Tool loop | [`src/advisor_tool_loop.py`](../src/advisor_tool_loop.py) `invoke_with_tools()` |
-| Web | [`src/web/advisor_service.py`](../src/web/advisor_service.py) SSE — logs on **`pia-web`** |
-| Telegram | [`src/main.py`](../src/main.py) + [`src/bot/telegram_handlers.py`](../src/bot/telegram_handlers.py) — logs on **`pia-bot`** |
+| Core | [`src/pia/nodes/advisor.py`](../src/pia/nodes/advisor.py) `advisor_respond()` |
+| Tool loop | [`src/pia/advisor_tool_loop.py`](../src/pia/advisor_tool_loop.py) `invoke_with_tools()` |
+| Web | [`src/pia/web/advisor_service.py`](../src/pia/web/advisor_service.py) SSE — logs on **`pia-web`** |
+| Telegram | [`src/pia/main.py`](../src/pia/main.py) + [`src/pia/bot/telegram_handlers.py`](../src/pia/bot/telegram_handlers.py) — logs on **`pia-bot`** |
 | CLI | `uv run pia-advisor` |
 
 ### Tools the Advisor model can call
 
-When `ADVISOR_FETCH_QUOTES=true` (default), Advisor binds LangChain tools via `llm.bind_tools(...)` and runs until the model returns a final text message (or max rounds). The same path works for **Ollama** (tool-capable models), **Anthropic**, and **OpenAI** / OpenAI-compatible (`vllm`) through [`src/llm.py`](../src/llm.py).
+When `ADVISOR_FETCH_QUOTES=true` (default), Advisor binds LangChain tools via `llm.bind_tools(...)` and runs until the model returns a final text message (or max rounds). The same path works for **Ollama** (tool-capable models), **Anthropic**, and **OpenAI** / OpenAI-compatible (`vllm`) through [`src/pia/llm.py`](../src/pia/llm.py).
 
 | Tool | Definition | When the model should call it | Returns |
 |------|------------|-------------------------------|---------|
-| `get_quote` | [`src/tools/quote_tool.py`](../src/tools/quote_tool.py) `@tool` | Needs live price, daily change %, volume, or currency for a ticker | JSON string (`ticker`, `price`, `change_pct`, `volume`, `currency`, `as_of`) |
-| `get_performance` | [`src/tools/performance_tool.py`](../src/tools/performance_tool.py) `@tool` | Single-ticker period return (`1wk` / `1mo` / `3mo` / `ytd` / `1y`) | JSON (`return_pct`, start/end prices & dates, or `error`) |
+| `get_quote` | [`src/pia/tools/quote_tool.py`](../src/pia/tools/quote_tool.py) `@tool` | Needs live price, daily change %, volume, or currency for a ticker | JSON string (`ticker`, `price`, `change_pct`, `volume`, `currency`, `as_of`) |
+| `get_performance` | [`src/pia/tools/performance_tool.py`](../src/pia/tools/performance_tool.py) `@tool` | Single-ticker period return (`1wk` / `1mo` / `3mo` / `ytd` / `1y`) | JSON (`return_pct`, start/end prices & dates, or `error`) |
 | `rank_performance` | same module `@tool` | Best/worst across watchlist or an asset class | JSON (`ranked` by `return_pct` desc, `errors`) |
-| `get_risk` | [`src/tools/risk_tool.py`](../src/tools/risk_tool.py) `@tool` | Volatility / beta / max drawdown (`6mo` / `1y`) | JSON (`std_dev_ann_pct`, `max_drawdown_pct`, `beta`, `benchmark`, …) |
-| `compute_allocation` | [`src/tools/allocation_tool.py`](../src/tools/allocation_tool.py) `@tool` | Exact currency amounts from weights for stated capital | JSON (`legs[].amount`, `sum_amounts`, `ok`) |
+| `get_risk` | [`src/pia/tools/risk_tool.py`](../src/pia/tools/risk_tool.py) `@tool` | Volatility / beta / max drawdown (`6mo` / `1y`) | JSON (`std_dev_ann_pct`, `max_drawdown_pct`, `beta`, `benchmark`, …) |
+| `compute_allocation` | [`src/pia/tools/allocation_tool.py`](../src/pia/tools/allocation_tool.py) `@tool` | Exact currency amounts from weights for stated capital | JSON (`legs[].amount`, `sum_amounts`, `ok`) |
 
 Live quotes, period returns, risk stats, and allocation euros are **not** pre-fetched into the Advisor prompt when tools are enabled — the model must call them. Look for log lines `Advisor tool round N: get_quote` / `get_performance` / `rank_performance` / `get_risk` / `compute_allocation`. Investor preferences (`data/investor_preferences.json`, Settings) are injected into every Advisor prompt. See [`plans/get_risk_tool.md`](plans/get_risk_tool.md) and [`plans/allocation_advisor.md`](plans/allocation_advisor.md).
 
@@ -180,7 +180,7 @@ Set `ADVISOR_FETCH_QUOTES=false` to disable Advisor tools (no live quotes or per
 
 ### Skills
 
-Runtime Agent Skills ([agentskills.io](https://agentskills.io/specification)) live under [`.agents/skills/`](../.agents/skills/). Loader: [`src/skills/`](../src/skills/).
+Runtime Agent Skills ([agentskills.io](https://agentskills.io/specification)) live under [`.agents/skills/`](../.agents/skills/). Loader: [`src/pia/skills/`](../src/pia/skills/).
 
 | Path | Activation |
 |------|------------|
@@ -206,7 +206,7 @@ Who runs Monitor on the clock depends on the environment:
 
 | Environment | Mechanism | `PIA_MONITOR_SCHEDULER` |
 |-------------|-----------|-------------------------|
-| Local `uv run pia-web` / default Compose | APScheduler in [`src/monitor_scheduler.py`](../src/monitor_scheduler.py) | `true` (default) |
+| Local `uv run pia-web` / default Compose | APScheduler in [`src/pia/monitor_scheduler.py`](../src/pia/monitor_scheduler.py) | `true` (default) |
 | Compose Ofelia profile | External cron containers | `false` — see [compose.md](compose.md) |
 | Kubernetes / OpenShift | CronJobs `pia-run-*` | `false` on Deployments — see [kubernetes.md](kubernetes.md), [openshift.md](openshift.md) |
 
@@ -223,7 +223,7 @@ Default: **Ollama on the host** (`PIA_LLM_PROVIDER=ollama`).
 | Anthropic | `PIA_LLM_PROVIDER=anthropic`, `ANTHROPIC_API_KEY` |
 | Split | `PIA_LLM_MONITOR_PROVIDER` / `PIA_LLM_ADVISOR_PROVIDER` |
 
-Factory details: [`src/llm.py`](../src/llm.py). Deploy-specific URLs: [compose.md](compose.md), [kubernetes.md](kubernetes.md), [openshift.md](openshift.md).
+Factory details: [`src/pia/llm.py`](../src/pia/llm.py). Deploy-specific URLs: [compose.md](compose.md), [kubernetes.md](kubernetes.md), [openshift.md](openshift.md).
 
 ## Telemetry
 
