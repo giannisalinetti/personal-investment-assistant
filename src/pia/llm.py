@@ -34,6 +34,8 @@ def _build_ollama(*, temperature: float, reasoning: bool, num_ctx: int, num_pred
 
 
 def _build_anthropic(*, temperature: float, max_tokens: int) -> BaseChatModel:
+    """Claude chat model. ``temperature`` is deliberately not sent: current Claude models
+    reject sampling parameters with a 400 (depth is steered with effort instead)."""
     from langchain_anthropic import ChatAnthropic
 
     if not settings.ANTHROPIC_API_KEY.strip():
@@ -41,7 +43,6 @@ def _build_anthropic(*, temperature: float, max_tokens: int) -> BaseChatModel:
     return ChatAnthropic(
         model=settings.ANTHROPIC_MODEL,
         api_key=settings.ANTHROPIC_API_KEY,
-        temperature=temperature,
         max_tokens=max_tokens,
     )
 
@@ -148,6 +149,13 @@ class _TracedChatModel:
                 operation="chat",
             )
             return self._inner.invoke(input, config=config, **kwargs)
+
+    def with_structured_output(self, schema: Any, **kwargs: Any) -> Any:
+        """Native structured outputs on Anthropic: current Claude models reject the forced
+        tool_choice that LangChain's default "function_calling" method relies on."""
+        if self._provider == "anthropic":
+            kwargs.setdefault("method", "json_schema")
+        return self._inner.with_structured_output(schema, **kwargs)
 
     def bind_tools(self, tools: Any, **kwargs: Any) -> _TracedChatModel:
         """Preserve OTEL wrapping after LangChain tool binding."""
