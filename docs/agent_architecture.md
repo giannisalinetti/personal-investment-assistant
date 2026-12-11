@@ -66,7 +66,7 @@ flowchart LR
 | `news` | [`graphs/news.py`](../src/pia/graphs/news.py) | Fetches the feeds once. One batched structured LLM call returns sentiment and an optional risk phrase per ticker. The headline age is computed from the feed, not by the LLM. |
 | `decide` | [`decide.py`](../src/pia/decide.py) | Pure scoring of analysts, technicals, trend and news into an `ActionCall` with confidence, target, ATR stop and up to 3 reasons. |
 | `diff` | `graphs/monitor.py` | Compares with the last actions in SQLite (`data/pia.db`) and renders the digest ([`render.py`](../src/pia/render.py)). |
-| `notify` | `graphs/monitor.py` | Sends to Telegram (monospace digest) and/or email. |
+| `notify` | `graphs/monitor.py` | Sends the digest to Telegram (tickers in bold) and/or email (plain text). |
 | `persist` | [`state_persistence.py`](../src/pia/state_persistence.py), [`store.py`](../src/pia/store.py) | Writes `state.json` v2 (calls, details, digest) and records the run and its actions in SQLite. |
 
 ### When a notification is sent
@@ -123,7 +123,7 @@ flowchart LR
 | `brief` | `graphs/advisor.py` | `render.digest()` of the persisted calls. When `state.json` is older than `ADVISOR_STALE_STATE_HOURS`, the Monitor runs first (quietly). No LLM call. |
 | `why_move` | [`graphs/moves.py`](../src/pia/graphs/moves.py) `explain_move()` | The requested day (or the last trading day before it), else the latest notable move: move %, market context and the likely driver from dated headlines. Shares the cache with the dashboard chart. |
 | `agent` / `tools` | `graphs/advisor.py`, `ToolNode` | Tool-calling loop (up to 8 rounds) for everything else. The system prompt carries the rules, investor preferences, activated skills and one line per Monitor call, filtered to the asset-class scope. |
-| `guard` | `graphs/advisor.py` | Drops lines naming watchlist tickers of another class when a scope is set, prepends the stale-state warning (agent), adds a LINKS footer, caps the length and ends with exactly one disclaimer. |
+| `guard` | `graphs/advisor.py` | Drops lines naming watchlist tickers of another class when a scope is set, prepends the stale-state warning (agent), adds a LINKS footer, and caps the length. |
 
 **Memory.** Conversation turns are checkpointed with `AsyncSqliteSaver` in `data/pia.db`, one thread per surface: `web`, `telegram:<chat_id>`, `cli`. Only the user question and the final answer are kept (the last `ADVISOR_HISTORY_MAX_TURNS` turns); tool traffic is per turn. `/clear` deletes the thread.
 

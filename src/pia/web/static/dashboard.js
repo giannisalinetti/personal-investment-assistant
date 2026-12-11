@@ -161,7 +161,7 @@
       for (const e of data.errors) html += `<li>${escapeHtml(e)}</li>`;
       html += `</ul>`;
     }
-    html += `<p class="muted">TRIM / SELL apply if you hold the position. Not financial advice.</p>`;
+    html += `<p class="muted">TRIM / SELL apply if you hold the position.</p>`;
     root.innerHTML = html;
     mountChart(data);
   }

@@ -27,7 +27,6 @@ from pia.monitor_scheduler import (
     stop_monitor_scheduler,
     trigger_monitor_run,
 )
-from pia.render import DISCLAIMER
 from pia.run_once import VALID_RUN_TYPES
 from pia.state_persistence import NEXT_RUNS
 from pia.tools.yfinance_tool import cached_history, validate_ticker
@@ -308,7 +307,6 @@ def create_app() -> FastAPI:
         return {
             "request": request,
             "active": active,
-            "disclaimer": DISCLAIMER,
             "model": model_label,
             "auth_required": settings.web_auth_required,
             "token_query": token_query,

@@ -729,13 +729,6 @@ h2 { font-size: 1.2rem; margin-top: 1.75rem; margin-bottom: 0.65rem; }
   }
 }
 
-.site-footer {
-  text-align: center;
-  padding: 1.25rem;
-  color: var(--muted);
-  font-size: 0.85rem;
-}
-
 .refresh-note { margin-top: 1rem; font-size: 0.85rem; }
 
 code {

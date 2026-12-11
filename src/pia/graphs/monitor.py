@@ -156,14 +156,14 @@ async def notify_node(state: MonitorState) -> dict:
     sent = False
     if telegram_configured():
         try:
-            await send_telegram_message(render.telegram(message))
+            await send_telegram_message(message)
             sent = True
         except Exception as exc:
             logger.exception("Telegram dispatch failed")
             errors.append(f"Telegram dispatch failed ({exc})")
     if email_configured():
         try:
-            await send_market_update_email(message, run_type=state.get("run_type", "manual"))
+            await send_market_update_email(render.plain(message), run_type=state.get("run_type", "manual"))
             sent = True
         except Exception as exc:
             logger.exception("Email dispatch failed")

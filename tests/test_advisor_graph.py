@@ -82,9 +82,8 @@ async def test_verdict_card_action_and_levels_come_from_decide(h):
 
     call = decide(BUY_EVIDENCE)
     expected = render.card(call, why=["Analysts now say SELL", "Oversold bounce"], risk="Export rules")
-    assert expected.removesuffix(render.DISCLAIMER).strip() in answer
-    assert answer.startswith("ASML.AS — BUY  (confidence: High)")  # wording cannot flip the action
-    assert answer.count(render.DISCLAIMER) == 1
+    assert expected in answer
+    assert answer.startswith("**ASML.AS** — BUY  (confidence: High)")  # wording cannot flip the action
     assert "https://finance.yahoo.com/quote/ASML.AS" in answer
     assert h.fake.prompts == []  # no free-form LLM call on the verdict path
 
@@ -161,7 +160,7 @@ async def test_brief_is_digest_of_persisted_calls(h):
     answer = await _ask(h, "", mode="brief")
     assert answer.startswith("PIA · ")
     assert "ASML.AS" in answer and "🟢 BUY" in answer
-    assert answer.count(render.DISCLAIMER) == 1
+    assert "Not financial advice" not in answer
     assert h.fake.structured_prompts == [] and h.fake.prompts == []  # no LLM at all
 
 
@@ -216,11 +215,8 @@ def test_pick_move_day():
 
 
 # ---------------------------------------------------------------- guard
-def test_finalize_keeps_one_disclaimer_and_caps_length():
-    text = f"Card one\n\n{render.DISCLAIMER}\n\nCard two\n\n{render.DISCLAIMER}"
-    out = advisor.finalize(text)
-    assert out.count(render.DISCLAIMER) == 1 and out.endswith(render.DISCLAIMER)
-    assert "Card one" in out and "Card two" in out
+def test_finalize_collapses_blank_runs_and_caps_length():
+    assert advisor.finalize("Card one\n\n\n\nCard two\n") == "Card one\n\nCard two"
     assert len(advisor.finalize("x" * 10_000, max_chars=100)) < 130
 
 

@@ -44,18 +44,17 @@ def test_digest_layout():
             "PIA · Fri 11 Dec · 17:30 · 3 actions",
             "",
             "🟢 BUY",
-            "ASML   €682 → €810 (+19%)  conf High",
-            "       28/34 analysts Buy · RSI 31 oversold",
-            "VWCE   €131  conf Med",
-            "       pullback in uptrend (-4%) · trend ↑",
+            "**ASML** €682 → €810 (+19%) · conf High",
+            "\u00a0\u00a0Comments: 28/34 analysts Buy · RSI 31 oversold",
+            "**VWCE** €131 · conf Med",
+            "\u00a0\u00a0Comments: pullback in uptrend (-4%) · trend ↑",
             "",
             "🟠 TRIM (if held)",
-            "TSLA   $412 → $310 (-25%)  conf Med  (was HOLD)",
-            "       2 downgrades in 30d · < EMA50",
+            "**TSLA** $412 → $310 (-25%) · conf Med (was HOLD)",
+            "\u00a0\u00a0Comments: 2 downgrades in 30d · < EMA50",
             "",
-            "⚪ HOLD  AAPL MSFT",
-            "",
-            "Not financial advice.",
+            "⚪ HOLD",
+            "AAPL MSFT",
         ]
     )
 
@@ -63,14 +62,14 @@ def test_digest_layout():
 def test_digest_with_no_actions():
     text = render.digest(HOLDS, when=WHEN)
     assert text.splitlines()[0] == "PIA · Fri 11 Dec · 17:30 · no actions"
-    assert "⚪ HOLD  AAPL MSFT" in text
+    assert "⚪ HOLD\nAAPL MSFT" in text
 
 
 def test_card_layout():
     text = render.card(ASML, why=["Consensus Buy, 2 upgrades in 30d", "RSI 31: oversold inside uptrend"])
     assert text == "\n".join(
         [
-            "ASML — BUY  (confidence: High)",
+            "**ASML** — BUY  (confidence: High)",
             "Price €682 · Target €810 (+19%) · Stop €630",
             "Analysts 28 Buy / 5 Hold / 1 Sell",
             "",
@@ -79,8 +78,6 @@ def test_card_layout():
             "• RSI 31: oversold inside uptrend",
             "",
             "Risk: China export rules (news, 2d ago)",
-            "",
-            "Not financial advice.",
         ]
     )
 
@@ -96,29 +93,23 @@ def test_money_formats():
     assert render.money(12.3, "SEK") == "12.30 SEK"
 
 
-def test_telegram_fence_becomes_escaped_pre_block():
+def test_digest_bold_tickers_for_telegram_web_and_plain_for_email():
     from pia.tools.telegram_format import to_telegram_html
+    from pia.web.format import render_advisor_markdown
 
-    assert to_telegram_html(render.telegram("a < b\n  c")) == "<pre>a &lt; b\n  c</pre>"
+    text = render.digest([VWCE, *HOLDS], when=WHEN)
+    assert "<b>VWCE</b> €131 · conf Med\n\u00a0\u00a0Comments: pullback" in to_telegram_html(text)
+    html = render_advisor_markdown(text)
+    assert "<strong>VWCE</strong>" in html and "⚪ HOLD<br>" in html
+    assert "**" not in render.plain(text) and "VWCE €131" in render.plain(text)
 
 
 def test_hold_line_marks_changes():
     text = render.digest([call("AAPL", "HOLD"), call("MSFT", "HOLD")], when=WHEN, previous={"AAPL": "BUY"})
-    assert "⚪ HOLD  AAPL (was BUY) MSFT" in text
-
-
-def test_long_tickers_keep_columns_aligned():
-    text = render.digest(
-        [call("IUSQ.DE", "BUY", reasons=["trend ↑"]), call("MU", "SELL", reasons=["x"])], when=WHEN
-    )
-    lines = text.splitlines()
-    assert "IUSQ.DE €100  conf Med" in lines
-    assert "MU      €100  conf Med" in lines
-    assert "        trend ↑" in lines
+    assert "⚪ HOLD\nAAPL (was BUY) MSFT" in text
 
 
 def test_digest_flags_unavailable_tickers():
     text = render.digest([call("AAPL", "HOLD")], when=datetime(2026, 12, 11, 17, 30), unavailable=["ANT"])
     lines = text.splitlines()
-    assert lines[-3] == "⚠️ No data  ANT"
-    assert lines[-1] == render.DISCLAIMER
+    assert lines[-2:] == ["⚠️ No data", "ANT"]

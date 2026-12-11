@@ -9,13 +9,11 @@ from telegram.ext import ContextTypes
 
 from pia.config import load_watchlist, settings
 from pia.graphs.advisor import astream_answer, clear
-from pia.render import DISCLAIMER
 from pia.state_persistence import NEXT_RUNS, load_state, stale_state_warning
 from pia.tools.telegram_client import reply_telegram_text, telegram_configured
 
 logger = logging.getLogger(__name__)
 
-_DISCLAIMER_SHOWN_KEY = "disclaimer_shown"
 # bot_data key for the compiled Advisor graph (opened in main._post_init).
 ADVISOR_KEY = "advisor"
 
@@ -133,5 +131,4 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     if not telegram_configured():
         await update.message.reply_text("Telegram is not fully configured in .env")
         return
-    await update.message.reply_text(f"{DISCLAIMER}\nPIA Advisor ready. /brief /ask /clear /status /stop")
-    context.application.bot_data[_DISCLAIMER_SHOWN_KEY] = True
+    await update.message.reply_text("PIA Advisor ready. /brief /ask /clear /status /stop")

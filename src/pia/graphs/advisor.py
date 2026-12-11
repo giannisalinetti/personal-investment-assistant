@@ -12,7 +12,7 @@
 - brief: render.digest() of the persisted calls (refreshed first when stale).
 - why_move: graphs/moves.explain_move for one ticker and day.
 - agent: tool-calling loop for everything else (allocation, rankings, risk, scans, news).
-- guard: asset-class scope, stale warning, links footer, length cap, one disclaimer.
+- guard: asset-class scope, stale warning, links footer, length cap.
 
 Conversation turns are checkpointed in data/pia.db (one thread per web session, Telegram
 chat or CLI). Graph state holds only plain JSON-able values so checkpoints stay portable.
@@ -501,9 +501,6 @@ def after_agent(state: AdvisorState) -> str:
 
 
 # ---------------------------------------------------------------- guard
-_DISCLAIMER_LINE = re.compile(rf"^\s*{re.escape(render.DISCLAIMER)}\s*$", re.MULTILINE)
-
-
 def scope_filter(text: str, scope: AssetClass | None, watchlist: list[WatchlistEntry]) -> str:
     """Drop lines naming a watchlist ticker of another asset class (hard scope rule)."""
     if scope is None:
@@ -532,12 +529,12 @@ def links_footer(headlines: list[dict], tickers: list[str]) -> str | None:
 
 
 def finalize(text: str, *, max_chars: int = MAX_ANSWER_CHARS) -> str:
-    """Length cap and exactly one disclaimer at the end."""
-    body = _DISCLAIMER_LINE.sub("", text).strip()
+    """Collapse blank-line runs and cap the length."""
+    body = text.strip()
     body = re.sub(r"\n{3,}", "\n\n", body)
     if len(body) > max_chars:
         body = body[: max_chars - 1].rstrip() + "…"
-    return f"{body}\n\n{render.DISCLAIMER}" if body else render.DISCLAIMER
+    return body
 
 
 def _agent_headlines(scratch: Sequence[BaseMessage]) -> list[dict]:

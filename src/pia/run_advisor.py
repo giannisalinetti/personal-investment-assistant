@@ -14,7 +14,6 @@ from rich.text import Text
 from pia.cli import command_parser
 from pia.graphs.advisor import astream_answer, clear, open_advisor
 from pia.logging_config import configure_logging
-from pia.render import DISCLAIMER
 
 configure_logging()
 logger = logging.getLogger(__name__)
@@ -69,7 +68,6 @@ async def _answer(graph: Any, *, mode: str, question: str) -> str:
 
 async def _repl(graph: Any) -> None:
     console.print("[bold]Personal Investment Assistant — Advisor[/bold]")
-    console.print(DISCLAIMER)
     console.print()
     console.print(
         "Commands: [cyan]/brief[/cyan]  [cyan]/clear[/cyan]  [cyan]/quit[/cyan]  or type a question\n"
