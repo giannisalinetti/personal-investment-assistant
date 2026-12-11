@@ -38,8 +38,7 @@ build-backend = "hatchling.build"
 packages = ["src/pia"]
 
 [project.scripts]
-pia-spike = "pia.run_market_spike:main"
-pia-graph = "pia.run_graph:main"
+pia-graph = "pia.run_once:graph_main"
 pia-run = "pia.run_once:main"
 pia-console = "pia.console:main"
 pia-advisor = "pia.run_advisor:main"
@@ -92,12 +91,8 @@ warn_unused_ignores = true
 # single CLI, init_chat_model, pandas-ta removal). Drop entries as they are replaced.
 [[tool.mypy.overrides]]
 module = [
-    "pia.console",
     "pia.llm",
     "pia.nodes.*",
-    "pia.run_graph",
-    "pia.run_market_spike",
-    "pia.run_once",
     "pia.tools.indicators",
 ]
 ignore_errors = true

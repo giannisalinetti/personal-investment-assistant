@@ -26,7 +26,7 @@ from pia.monitor_scheduler import (
     stop_monitor_scheduler,
     trigger_monitor_run,
 )
-from pia.nodes.notifier import DISCLAIMER
+from pia.render import DISCLAIMER
 from pia.run_once import VALID_RUN_TYPES
 from pia.state_persistence import NEXT_RUNS
 from pia.watchlist_overlay import (

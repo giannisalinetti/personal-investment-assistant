@@ -14,7 +14,6 @@ data:
   PIA_WEB_PORT: "8765"
   LOG_TO_CONSOLE: "true"
   TIMEZONE: "Europe/Rome"
-  SKIP_LOW_CONFIDENCE: "true"
   # CronJobs own the schedule — do not also run APScheduler in Deployments
   PIA_MONITOR_SCHEDULER: "false"
 ---

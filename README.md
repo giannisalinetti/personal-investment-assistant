@@ -121,6 +121,28 @@ make check             # ruff + mypy + pytest (dev group installed by uv sync)
 
 Short pointers: [docker/README.md](docker/README.md), [deploy/k8s/README.md](deploy/k8s/README.md). Product spec: [SPEC.md](SPEC.md).
 
+## What the Monitor sends
+
+Each instrument gets one explicit call, **BUY / HOLD / TRIM / SELL**. TRIM and SELL mean "if you hold it". The call comes from deterministic rules over analyst consensus and targets, technicals, trend and news sentiment. The LLM only scores headlines.
+
+```
+PIA · Fri 11 Dec · 17:30 · 2 actions
+
+🟢 BUY
+MSFT    $440 → $637 (+45%)  conf Med
+        target +45% · 55/58 analysts Buy
+VWCE.DE €165  conf Med
+        pullback in uptrend (-5%)
+
+⚪ HOLD  AAPL IBM NVDA SPY SLV
+
+Not financial advice.
+```
+
+- **08:00 / 13:00:** sends only when a ticker's action changes, for example "TSLA TRIM (was HOLD)".
+- **17:30:** always sends the full digest.
+- **Manual runs** (dashboard **Refresh Monitor**, `pia-run`, `pia-graph`): always send the full digest. `--quiet` refreshes without sending; `--print` writes the digest to stdout.
+
 ## Watchlists
 
 Edit separate files under `watchlists/`:

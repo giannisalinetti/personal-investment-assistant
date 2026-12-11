@@ -109,8 +109,6 @@ class Settings(BaseSettings):
     )
 
     TIMEZONE: str = "Europe/Rome"
-    SKIP_LOW_CONFIDENCE: bool = True
-    MAX_TICKERS_PER_NOTIFICATION: int = 10
     MAX_NEWS_HEADLINES_PER_TICKER: int = 5
     MAX_NEWS_HEADLINES_TOTAL: int = 20
     EMAIL_ENABLED: bool = False
@@ -128,9 +126,6 @@ class Settings(BaseSettings):
     ADVISOR_SCAN_MAX_TICKERS: int = 150
     ADVISOR_SCAN_CONCURRENCY: int = 12
     ADVISOR_SCAN_UNIVERSE_PATH: str = "data/advisor_scan_universe.yaml"
-    PROACTIVE_BRIEF_ENABLED: bool = False
-    PROACTIVE_BRIEF_VIA: str = "telegram"
-    PROACTIVE_BRIEF_SKIP_IF_NOTIFY: bool = False
 
     PIA_WEB_HOST: str = "127.0.0.1"
     PIA_WEB_PORT: int = 8765
@@ -146,15 +141,6 @@ class Settings(BaseSettings):
     @property
     def rss_feed_list(self) -> list[str]:
         return [feed.strip() for feed in self.RSS_FEEDS.split(",") if feed.strip()]
-
-    @property
-    def proactive_brief_channels(self) -> set[str]:
-        value = self.PROACTIVE_BRIEF_VIA.strip().lower()
-        if value == "both":
-            return {"telegram", "email"}
-        if value in {"telegram", "email"}:
-            return {value}
-        return set()
 
     @property
     def web_auth_required(self) -> bool:

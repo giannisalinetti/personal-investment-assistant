@@ -211,6 +211,29 @@ h2 { font-size: 1.2rem; margin-top: 1.75rem; margin-bottom: 0.65rem; }
 .signal-buy { color: var(--buy); font-weight: 600; }
 .signal-sell { color: var(--sell); font-weight: 600; }
 .signal-watch { color: var(--watch); font-weight: 600; }
+
+.pill {
+  display: inline-block;
+  min-width: 3.4rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-align: center;
+}
+.pill-buy { color: var(--buy); }
+.pill-sell { color: var(--sell); }
+.pill-trim { color: var(--watch); }
+.pill-hold { color: var(--muted); font-weight: 500; }
+.nowrap { white-space: nowrap; }
+.signal-detail .section-label {
+  margin-bottom: 0.35rem;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
 .signal-hold { color: var(--muted); }
 
 .signal-detail-row td {

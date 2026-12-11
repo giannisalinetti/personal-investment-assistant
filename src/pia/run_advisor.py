@@ -14,7 +14,7 @@ from pia.cli import command_parser
 from pia.config import load_watchlist
 from pia.logging_config import configure_logging
 from pia.nodes.advisor import advisor_respond, resolve_advisor_targets
-from pia.nodes.notifier import DISCLAIMER
+from pia.render import DISCLAIMER
 from pia.state_persistence import load_state
 
 configure_logging()

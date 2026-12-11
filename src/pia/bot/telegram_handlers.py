@@ -11,7 +11,7 @@ from pia.advisor_history import append_exchange, clear_history, load_turns
 from pia.advisor_scan import scan_status_message
 from pia.config import load_watchlist, settings
 from pia.nodes.advisor import advisor_respond, resolve_advisor_targets
-from pia.nodes.notifier import DISCLAIMER
+from pia.render import DISCLAIMER
 from pia.state_persistence import NEXT_RUNS, load_state, stale_state_warning
 from pia.tools.telegram_client import reply_telegram_text, telegram_configured
 
@@ -109,10 +109,11 @@ async def status_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     state = load_state()
     if state is None:
         last_run_line = "no run yet"
-        signals_line = "signals —"
+        signals_line = "actions —"
     else:
         last_run_line = f"{state.get('last_run', 'unknown')} ({state.get('run_type', 'manual')})"
-        signals_line = f"signals {len(state.get('signals', []))}"
+        calls = state.get("calls") or []
+        signals_line = f"actions {sum(1 for c in calls if c.get('action') != 'HOLD')}/{len(calls)}"
         warning = stale_state_warning(state)
         if warning:
             last_run_line = f"{last_run_line}; {warning}"
@@ -121,7 +122,7 @@ async def status_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     msg = (
         f"PIA Advisor — {settings.TIMEZONE}\n"
         f"Next: {next_runs}\n"
-        f"Model: {settings.OLLAMA_MODEL} | Watchlist: {len(load_watchlist())}\n"
+        f"Model: {state.get('model') if state else settings.OLLAMA_MODEL} | Watchlist: {len(load_watchlist())}\n"
         f"Last: {last_run_line} | {signals_line}"
     )
     await update.message.reply_text(msg)

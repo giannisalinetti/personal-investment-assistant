@@ -1,15 +1,17 @@
-"""Atomic persistence of graph output to data/state.json."""
+"""Atomic persistence of Monitor output to data/state.json (+ staleness helpers)."""
 
 from __future__ import annotations
 
 import json
 import logging
 import os
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
-from pia.config import PROJECT_ROOT, WatchlistEntry, load_watchlist, settings, watchlist_counts
-from pia.state import AgentState
+from pia.config import PROJECT_ROOT, load_watchlist, settings, watchlist_counts
+from pia.models import ActionCall
 
 logger = logging.getLogger(__name__)
 
@@ -23,164 +25,107 @@ NEXT_RUNS = {
     "end_of_day": "17:30",
 }
 
-_MAX_HEADLINES_PER_TICKER = 5
+_CONFIDENCE_LEGACY = {"High": "HIGH", "Med": "MEDIUM", "Low": "LOW"}
+# On a skipped (markets closed) run, keep the last real analysis on screen.
+_PRESERVE_ON_SKIP = ("calls", "details", "digest", "signals", "changed")
 
 
-def _lean_indicators(raw: object) -> dict[str, float | None]:
-    if not isinstance(raw, dict):
-        return {}
-    out: dict[str, float | None] = {}
-    for key in ("rsi_14", "macd", "macd_signal", "ema_20", "ema_50", "bb_lower", "close"):
-        value = raw.get(key)
-        if value is None:
-            out[key] = None
-        else:
-            try:
-                out[key] = float(value)
-            except (TypeError, ValueError):
-                out[key] = None
+def monitor_model_label() -> str:
+    provider = settings.resolved_monitor_provider()
+    model = {
+        "anthropic": settings.ANTHROPIC_MODEL,
+        "openai": settings.OPENAI_MODEL,
+        "openai-compatible": settings.OPENAI_MODEL,
+        "vllm": settings.OPENAI_MODEL,
+    }.get(provider, settings.OLLAMA_MODEL)
+    return f"{provider}:{model}"
+
+
+def _legacy_signals(calls: list[ActionCall]) -> list[dict]:
+    """Pre-v2 'signals' shape still read by the Advisor until it moves to the graph (Phase 4)."""
+    out = []
+    for call in calls:
+        rationale = " · ".join(call.reasons) or "No strong signals"
+        if call.risk:
+            rationale += f"; risk: {call.risk}"
+        out.append(
+            {
+                "ticker": call.ticker,
+                "asset_class": call.asset_class,
+                "signal": call.action,
+                "confidence": _CONFIDENCE_LEGACY[call.confidence],
+                "strength": call.score,
+                "rationale": rationale,
+            }
+        )
     return out
 
 
-def _build_ticker_details(state: AgentState, watchlist: list[WatchlistEntry]) -> dict[str, dict]:
-    """Compact per-ticker snapshot for dashboard expand panels."""
-    names = {entry.ticker.upper(): entry.name for entry in watchlist}
-    market_data = state.get("market_data") or {}
-    news_items = state.get("news_items") or []
-
+def _details(state: Mapping[str, Any]) -> dict[str, dict]:
+    headlines = state.get("headlines") or {}
     details: dict[str, dict] = {}
-    for ticker, payload in market_data.items():
-        key = str(ticker).upper()
-        snapshot = payload.get("snapshot") if isinstance(payload, dict) else {}
-        if not isinstance(snapshot, dict):
-            snapshot = {}
-        details[key] = {
-            "name": payload.get("name") or names.get(key, key),
-            "asset_class": payload.get("asset_class", "stock"),
-            "close": snapshot.get("close"),
-            "as_of": snapshot.get("as_of"),
-            "ytd_return_pct": snapshot.get("ytd_return_pct"),
-            "std_dev_ann_pct": snapshot.get("std_dev_ann_pct"),
-            "max_drawdown_pct": snapshot.get("max_drawdown_pct"),
-            "risk_window": snapshot.get("risk_window"),
-            "bullish": list(payload.get("bullish") or []),
-            "bearish": list(payload.get("bearish") or []),
-            "indicators": _lean_indicators(payload.get("indicators")),
-            "headlines": [],
+    for evidence in state.get("evidence") or []:
+        details[evidence.ticker] = {
+            "technical": evidence.technical.model_dump(),
+            "headlines": [
+                {k: article.get(k) for k in ("title", "source", "link", "published")}
+                for article in headlines.get(evidence.ticker, [])
+            ],
         }
-
-    for item in news_items:
-        if not isinstance(item, dict):
-            continue
-        key = str(item.get("ticker", "")).upper()
-        if not key:
-            continue
-        if key not in details:
-            details[key] = {
-                "name": names.get(key, key),
-                "asset_class": "stock",
-                "close": None,
-                "as_of": None,
-                "ytd_return_pct": None,
-                "std_dev_ann_pct": None,
-                "max_drawdown_pct": None,
-                "risk_window": None,
-                "bullish": [],
-                "bearish": [],
-                "indicators": {},
-                "headlines": [],
-            }
-        headlines = details[key]["headlines"]
-        if len(headlines) >= _MAX_HEADLINES_PER_TICKER:
-            continue
-        headlines.append(
-            {
-                "headline": item.get("headline") or "",
-                "source": item.get("source") or "",
-                "link": item.get("link") or "",
-                "sentiment": item.get("sentiment"),
-            }
-        )
-
-    # Ensure watchlist names exist even when market_data failed for a ticker
-    for entry in watchlist:
-        key = entry.ticker.upper()
-        if key not in details:
-            details[key] = {
-                "name": entry.name,
-                "asset_class": entry.asset_class,
-                "close": None,
-                "as_of": None,
-                "ytd_return_pct": None,
-                "std_dev_ann_pct": None,
-                "max_drawdown_pct": None,
-                "risk_window": None,
-                "bullish": [],
-                "bearish": [],
-                "indicators": {},
-                "headlines": [],
-            }
-        elif not details[key].get("name"):
-            details[key]["name"] = entry.name
-
     return details
 
 
-def state_to_document(state: AgentState) -> dict:
-    """Build the JSON document written for the console and scheduled runs."""
-    entries = load_watchlist()
-    counts = watchlist_counts(entries)
+def monitor_document(state: Mapping[str, Any]) -> dict:
+    """state.json v2: ActionCalls + per-ticker details + digest (+ legacy signals)."""
+    entries = state.get("entries") or load_watchlist()
+    calls: list[ActionCall] = state.get("calls") or []
     return {
-        "last_run": state.get("run_timestamp") or datetime.now(UTC).isoformat(),
+        "version": 2,
+        "last_run": datetime.now(UTC).isoformat(),
         "run_type": state.get("run_type", "manual"),
         "skipped": bool(state.get("skipped")),
         "next_runs": NEXT_RUNS,
-        "model": settings.OLLAMA_MODEL,
+        "model": monitor_model_label(),
         "watchlist_count": len(entries),
-        "watchlist_counts": counts,
-        "signals": state.get("signals", []),
-        "suggestions": state.get("suggestions", []),
-        "watchlist_note": state.get("watchlist_note"),
-        "notification_sent": bool(state.get("notification_sent")),
-        "errors": state.get("errors", []),
-        "ticker_details": _build_ticker_details(state, entries),
+        "watchlist_counts": watchlist_counts(entries),
+        "calls": [call.model_dump() for call in calls],
+        "details": _details(state),
+        "digest": state.get("digest"),
+        "notified": bool(state.get("notified")),
+        "changed": dict(state.get("changed") or {}),
+        "errors": list(state.get("errors") or []),
+        "signals": _legacy_signals(calls),
+        "suggestions": [],
+        "watchlist_note": None,
     }
 
 
-_PRESERVE_ON_SKIP = (
-    "signals",
-    "suggestions",
-    "watchlist_note",
-    "ticker_details",
-    "errors",
-    "notification_sent",
-)
-
-
-def persist_state(state: AgentState) -> Path:
-    """Write state atomically so readers never see a partial file.
-
-    When the run is skipped (markets closed), keep the previous analysis fields
-    so a weekend/holiday skip does not wipe the last successful Monitor output.
-    """
+def write_state(document: dict) -> Path:
+    """Write atomically so readers never see a partial file."""
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    document = state_to_document(state)
+    STATE_TMP_PATH.write_text(json.dumps(document, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(STATE_TMP_PATH, STATE_PATH)
+    logger.info("Persisted state to %s", STATE_PATH)
+    return STATE_PATH
 
-    if document.get("skipped"):
+
+def persist_monitor(state: Mapping[str, Any]) -> Path:
+    document = monitor_document(state)
+    if document["skipped"]:
         previous = load_state()
         if previous and not previous.get("skipped"):
             for key in _PRESERVE_ON_SKIP:
                 if key in previous:
                     document[key] = previous[key]
-            logger.info("Skipped run — preserved prior signals/suggestions from last successful state")
+            logger.info("Skipped run: kept the previous analysis in state.json")
+    return write_state(document)
 
-    payload = json.dumps(document, indent=2, ensure_ascii=False)
-    payload = f"{payload}\n"
 
-    STATE_TMP_PATH.write_text(payload, encoding="utf-8")
-    os.replace(STATE_TMP_PATH, STATE_PATH)
-    logger.info("Persisted state to %s", STATE_PATH)
-    return STATE_PATH
+def load_calls(document: dict | None) -> list[ActionCall]:
+    """ActionCalls from a v2 document ([] for missing / pre-v2 state)."""
+    if not document:
+        return []
+    return [ActionCall.model_validate(raw) for raw in document.get("calls") or []]
 
 
 def load_state() -> dict | None:

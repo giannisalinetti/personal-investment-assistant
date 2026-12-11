@@ -96,8 +96,15 @@ def test_money_formats():
     assert render.money(12.3, "SEK") == "12.30 SEK"
 
 
-def test_telegram_escapes_and_preserves_layout():
-    assert render.telegram("a < b\n  c") == "<pre>a &lt; b\n  c</pre>"
+def test_telegram_fence_becomes_escaped_pre_block():
+    from pia.tools.telegram_format import to_telegram_html
+
+    assert to_telegram_html(render.telegram("a < b\n  c")) == "<pre>a &lt; b\n  c</pre>"
+
+
+def test_hold_line_marks_changes():
+    text = render.digest([call("AAPL", "HOLD"), call("MSFT", "HOLD")], when=WHEN, previous={"AAPL": "BUY"})
+    assert "⚪ HOLD  AAPL (was BUY) MSFT" in text
 
 
 def test_long_tickers_keep_columns_aligned():

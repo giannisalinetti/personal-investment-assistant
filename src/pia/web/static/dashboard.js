@@ -44,100 +44,72 @@
     }
   }
 
-  function renderDetail(signal) {
-    const d = signal.detail || {};
-    const indicators = d.indicators || {};
-    const bullish = d.bullish || [];
-    const bearish = d.bearish || [];
+  function item(label, value) {
+    return `<div class="detail-item"><span class="label">${label}</span>${value}</div>`;
+  }
+
+  function renderDetail(row) {
+    const d = row.detail || {};
+    const t = d.technical || {};
+    const a = d.analysts;
     const headlines = d.headlines || [];
-    const assetClass = String(signal.asset_class || d.asset_class || "").toLowerCase();
 
-    let flags = "";
-    for (const item of bullish) {
-      flags += `<span class="flag bullish">${escapeHtml(item)}</span>`;
-    }
-    for (const item of bearish) {
-      flags += `<span class="flag bearish">${escapeHtml(item)}</span>`;
-    }
-    if (!flags) flags = `<span class="muted">No technical flags</span>`;
+    let grid = item("Name", escapeHtml(row.name || row.ticker));
+    grid += item("Price", escapeHtml(row.price));
+    if (row.stop) grid += item("Stop", escapeHtml(row.stop));
+    if (a) grid += item("Analysts", `${a.buy} Buy / ${a.hold} Hold / ${a.sell} Sell`);
+    grid += item("RSI 14", formatNumber(t.rsi, 1));
+    grid += item("EMA 50 / 200", `${formatNumber(t.ema50, 2)} / ${formatNumber(t.ema200, 2)}`);
+    grid += item("1m return", formatPct(t.return_1m_pct));
+    grid += item("From 1y high", formatPct(t.pct_from_high));
+    grid += item("Volatility", formatPct(t.vol_ann_pct));
 
-    let headlinesHtml = "";
-    if (!headlines.length) {
-      headlinesHtml = `<p class="muted">No headlines in the last Monitor run.</p>`;
-    } else {
+    let headlinesHtml = `<p class="muted">No recent headlines.</p>`;
+    if (headlines.length) {
       headlinesHtml = `<ul class="headlines">`;
       for (const h of headlines) {
-        const title = escapeHtml(h.headline || "");
-        const source = escapeHtml(h.source || "");
-        const sent =
-          h.sentiment == null || Number.isNaN(Number(h.sentiment))
-            ? "—"
-            : Number(h.sentiment).toFixed(1);
+        const title = escapeHtml(h.title || "");
         const body = h.link
           ? `<a href="${escapeHtml(h.link)}" target="_blank" rel="noopener noreferrer">${title}</a>`
           : title;
-        headlinesHtml += `<li>${body}<div class="muted">${source} · sentiment ${sent}</div></li>`;
+        headlinesHtml += `<li>${body}<div class="muted">${escapeHtml(h.source || "")} · ${formatAsOf(h.published)}</div></li>`;
       }
       headlinesHtml += `</ul>`;
     }
 
     return `<div class="signal-detail">
-      <div class="detail-grid">
-        <div class="detail-item"><span class="label">Name</span>${escapeHtml(signal.name || signal.ticker)}</div>
-        <div class="detail-item"><span class="label">Class</span>${escapeHtml(signal.asset_class || "—")}</div>
-        <div class="detail-item"><span class="label">Close</span>${formatNumber(d.close, 2)}</div>
-        <div class="detail-item"><span class="label">As of</span>${formatAsOf(d.as_of)}</div>
-        <div class="detail-item"><span class="label">YTD</span>${formatPct(d.ytd_return_pct)}</div>
-        ${
-          assetClass === "etf" || assetClass === "etc"
-            ? `<div class="detail-item"><span class="label">Vol (6mo)</span>${formatPct(d.std_dev_ann_pct)}</div>
-        <div class="detail-item"><span class="label">Max DD (6mo)</span>${formatPct(d.max_drawdown_pct)}</div>`
-            : ""
-        }
-        <div class="detail-item"><span class="label">Confidence</span>${escapeHtml(signal.confidence)}</div>
-        <div class="detail-item"><span class="label">RSI 14</span>${formatNumber(indicators.rsi_14, 1)}</div>
-        <div class="detail-item"><span class="label">MACD</span>${formatNumber(indicators.macd, 3)}</div>
-      </div>
+      <div class="detail-grid">${grid}</div>
+      ${row.risk ? `<p><strong>Risk:</strong> ${escapeHtml(row.risk)}</p>` : ""}
       <div>
-        <div class="label muted" style="margin-bottom:0.35rem;font-size:0.75rem;text-transform:uppercase;letter-spacing:0.04em;">Rationale</div>
-        <p style="margin:0">${escapeHtml(signal.rationale || "—")}</p>
-      </div>
-      <div>
-        <div class="label muted" style="margin-bottom:0.35rem;font-size:0.75rem;text-transform:uppercase;letter-spacing:0.04em;">Technicals</div>
-        <div class="flags">${flags}</div>
-      </div>
-      <div>
-        <div class="label muted" style="margin-bottom:0.35rem;font-size:0.75rem;text-transform:uppercase;letter-spacing:0.04em;">Headlines</div>
+        <div class="label muted section-label">Headlines</div>
         ${headlinesHtml}
       </div>
-      <p class="muted" style="margin:0;font-size:0.85rem">Click the row again to collapse.</p>
     </div>`;
   }
 
-  function renderSignalsTable(signals) {
+  function renderRows(rows) {
     let html = `<table class="signals-table"><thead>
-      <tr><th></th><th>Instrument</th><th>Signal</th><th>Conf.</th><th>Summary</th></tr></thead><tbody>`;
-    if (!signals || signals.length === 0) {
-      html += `<tr><td colspan="5" class="muted">No signals for this class in the last run.</td></tr>`;
-    } else {
-      for (const s of signals) {
-        const ticker = String(s.ticker || "").toUpperCase();
-        const expanded = expandedTicker === ticker;
-        html += `<tr class="signal-row" data-ticker="${escapeHtml(ticker)}" aria-expanded="${expanded ? "true" : "false"}" tabindex="0" role="button">
-          <td>${s.emoji || ""}</td>
-          <td>
-            <div class="ticker-cell">
-              <span class="ticker-symbol">${escapeHtml(ticker)}</span>
-              <span class="ticker-name">${escapeHtml(s.name || ticker)}</span>
-            </div>
-          </td>
-          <td class="signal-${String(s.signal).toLowerCase()}">${escapeHtml(s.signal)}</td>
-          <td>${escapeHtml(s.confidence)}</td>
-          <td class="rationale-preview">${escapeHtml(s.rationale_preview || s.rationale || "")}</td>
-        </tr>`;
-        if (expanded) {
-          html += `<tr class="signal-detail-row"><td colspan="5">${renderDetail(s)}</td></tr>`;
-        }
+      <tr><th></th><th>Instrument</th><th>Action</th><th>Conf.</th><th>Price</th><th>Why</th></tr></thead><tbody>`;
+    if (!rows || rows.length === 0) {
+      html += `<tr><td colspan="6" class="muted">Nothing on the watchlist for this class.</td></tr>`;
+    }
+    for (const r of rows || []) {
+      const ticker = String(r.ticker || "").toUpperCase();
+      const expanded = expandedTicker === ticker;
+      const was = r.was ? ` <span class="muted">(was ${escapeHtml(r.was)})</span>` : "";
+      html += `<tr class="signal-row" data-ticker="${escapeHtml(ticker)}" aria-expanded="${expanded}" tabindex="0" role="button">
+        <td>${r.emoji || ""}</td>
+        <td><div class="ticker-cell">
+          <span class="ticker-symbol">${escapeHtml(ticker)}</span>
+          <span class="ticker-name">${escapeHtml(r.name || ticker)}</span>
+        </div></td>
+        <td><span class="pill pill-${String(r.action).toLowerCase()}">${escapeHtml(r.action)}</span>${was}</td>
+        <td>${escapeHtml(r.confidence)}</td>
+        <td class="nowrap">${escapeHtml(r.price)}</td>
+        <td class="rationale-preview">${escapeHtml(r.reasons || "")}</td>
+      </tr>`;
+      if (expanded) {
+        html += `<tr class="signal-detail-row"><td colspan="6">${renderDetail(r)}</td></tr>`;
       }
     }
     return html + `</tbody></table>`;
@@ -148,44 +120,28 @@
       root.innerHTML = `<p class="warn">${escapeHtml(data.message)}</p>`;
       return;
     }
-
     const counts = data.watchlist_counts || {};
     let html = "";
     if (data.stale_warning) {
       html += `<p class="warn">${escapeHtml(data.stale_warning)}</p>`;
     }
     html += `<dl class="meta-grid">
+      <dt>Last run</dt><dd>${escapeHtml(data.last_run)}</dd>
+      <dt>Actions</dt><dd>${data.actions} of ${data.watchlist_count}
+        (stocks ${counts.stock || 0}, ETFs ${counts.etf || 0}, ETCs ${counts.etc || 0})
+        · ${data.notified ? "notified" : "not notified"}</dd>
       <dt>Model</dt><dd>${escapeHtml(data.model)}</dd>
-      <dt>Watchlist</dt><dd>${data.watchlist_count} total
-        (stocks ${counts.stock || 0}, ETFs ${counts.etf || 0}, ETCs ${counts.etc || 0})</dd>
-      <dt>Last run</dt><dd>${escapeHtml(data.last_run)}</dd>`;
-    if (data.state_age_hours != null) {
-      html += `<dt>Age</dt><dd>${data.state_age_hours}h</dd>`;
-    }
-    html += `</dl>`;
-
-    const sections = data.sections || [];
-    for (const section of sections) {
+    </dl>`;
+    for (const section of data.sections || []) {
       html += `<h2>${escapeHtml(section.label)} <span class="muted">(${section.watchlist_count} on watchlist)</span></h2>`;
-      html += renderSignalsTable(section.signals);
+      html += renderRows(section.rows);
     }
-
-    html += `<h2>Suggested</h2><ul class="suggestions">`;
-    if (!data.suggestions || data.suggestions.length === 0) {
-      html += `<li class="muted">None</li>`;
-    } else {
-      for (const line of data.suggestions) {
-        html += `<li>${escapeHtml(line)}</li>`;
-      }
-    }
-    html += `</ul><h2>Watchlist note</h2><p>${escapeHtml(data.watchlist_note || "None")}</p>`;
     if (data.errors && data.errors.length) {
       html += `<h2>Errors</h2><ul class="errors">`;
-      for (const e of data.errors) {
-        html += `<li>${escapeHtml(e)}</li>`;
-      }
+      for (const e of data.errors) html += `<li>${escapeHtml(e)}</li>`;
       html += `</ul>`;
     }
+    html += `<p class="muted">TRIM / SELL apply if you hold the position. Not financial advice.</p>`;
     root.innerHTML = html;
   }
 
