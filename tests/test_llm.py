@@ -120,3 +120,17 @@ def test_tracer_marks_errors(spans):
         model.invoke("hi")
     (span,) = spans.get_finished_spans()
     assert span.status.status_code == StatusCode.ERROR
+
+
+def test_openai_cloud_sends_no_temperature(monkeypatch):
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "sk-test")
+    monkeypatch.setattr(settings, "OPENAI_BASE_URL", "")
+    monkeypatch.setattr(settings, "OPENAI_MODEL", "gpt-6.2-sol")
+    model = _build("openai")
+    assert model.model_name == "gpt-6.2-sol" and model.temperature is None
+
+
+def test_self_hosted_keeps_temperature(monkeypatch):
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "")
+    monkeypatch.setattr(settings, "OPENAI_BASE_URL", "http://vllm:8000/v1")
+    assert _build("vllm").temperature == 0.3

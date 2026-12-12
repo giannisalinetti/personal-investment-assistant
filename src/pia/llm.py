@@ -98,7 +98,10 @@ def _model_args(
     if provider in OPENAI_PROVIDERS:
         if not settings.OPENAI_API_KEY.strip() and not settings.OPENAI_BASE_URL.strip():
             raise RuntimeError("OPENAI_API_KEY (or OPENAI_BASE_URL for local OpenAI-compatible) is required")
-        kwargs: dict[str, Any] = {"temperature": temperature, "max_tokens": num_predict}
+        kwargs: dict[str, Any] = {"max_tokens": num_predict}
+        if settings.OPENAI_BASE_URL.strip():
+            # Self-hosted (vLLM) honours temperature; current OpenAI reasoning models reject it.
+            kwargs["temperature"] = temperature
         if settings.OPENAI_API_KEY.strip():
             kwargs["api_key"] = settings.OPENAI_API_KEY
         else:

@@ -200,7 +200,7 @@ Compose still needs a reachable `OLLAMA_BASE_URL` if Monitor (or either side) us
 ```bash
 PIA_LLM_PROVIDER=openai
 OPENAI_API_KEY=sk-...
-OPENAI_MODEL=gpt-4o
+OPENAI_MODEL=gpt-6.2-sol
 # OPENAI_BASE_URL=   # leave empty for api.openai.com
 ```
 
