@@ -1,5 +1,5 @@
 from pia.graphs import news
-from pia.tools.news_fetcher import filter_relevant_articles, watchlist_google_news_feed
+from pia.tools.news_fetcher import filter_relevant_articles
 
 
 def _titles(articles, **kw):
@@ -41,9 +41,20 @@ def test_exchange_suffix_matches_base_symbol():
     ]
 
 
-def test_watchlist_feed_quotes_multiword_terms():
-    url = watchlist_google_news_feed(["MSFT", "Microsoft", "Micron Technology"])
-    assert "q=MSFT%20OR%20Microsoft%20OR%20%22Micron%20Technology%22" in url
+def test_headline_budget_is_shared_round_robin():
+    relevant = {
+        "AAPL": [{"title": f"a{i}"} for i in range(5)],
+        "MSFT": [{"title": f"m{i}"} for i in range(5)],
+        "ANT": [{"title": "x0"}],
+        "VWCE.DE": [],
+    }
+    picked = news.pick_headlines(relevant, per_ticker=3, total=5)
+    assert {t: [a["title"] for a in items] for t, items in picked.items()} == {
+        "AAPL": ["a0", "a1"],
+        "MSFT": ["m0", "m1"],
+        "ANT": ["x0"],  # the last ticker with news still gets its headline
+    }
+    assert news.pick_headlines(relevant, per_ticker=2, total=99)["AAPL"] == [{"title": "a0"}, {"title": "a1"}]
 
 
 async def test_monitor_search_includes_company_names(monkeypatch):
@@ -58,5 +69,20 @@ async def test_monitor_search_includes_company_names(monkeypatch):
     monkeypatch.setattr(news, "fetch_all_feeds", fake_fetch)
     entry = WatchlistEntry(ticker="ANT", name="Anthropic, PBC", asset_class="stock")
     headlines, _ = await news.collect_headlines([entry])
-    assert "Anthropic" in seen[0][0]
+    feeds = seen[0]
+    assert "q=ANT%20OR%20Anthropic" in feeds[0]  # one short search per ticker
     assert [a["title"] for a in headlines["ANT"]] == ["Anthropic signs deal"]
+
+
+async def test_fetch_all_feeds_dedupes_and_keeps_going_on_errors(monkeypatch):
+    from pia.tools import news_fetcher
+
+    async def fake_feed(url, *, client, window_hours):
+        if url == "bad":
+            raise RuntimeError("boom")
+        return [{"title": "Same story", "link": "https://x/1"}, {"title": url, "link": f"https://x/{url}"}]
+
+    monkeypatch.setattr(news_fetcher, "fetch_feed", fake_feed)
+    articles, errors = await news_fetcher.fetch_all_feeds(["a", "bad", "b"])
+    assert [a["title"] for a in articles] == ["Same story", "a", "b"]
+    assert len(errors) == 1 and "boom" in errors[0]

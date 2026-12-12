@@ -63,7 +63,7 @@ flowchart LR
 |------|------|----------------|
 | `load` | `graphs/monitor.py` | Load the watchlist. Scheduled runs skip when every exchange is closed. Manual runs bypass the market calendar. |
 | `assess` | [`graphs/assess.py`](../src/pia/graphs/assess.py) subgraph | One per ticker: `prices` (1y OHLCV → `TechnicalView`) and `analysts` (Yahoo consensus, targets, up/downgrades) run in parallel, then `build` produces `Evidence`. |
-| `news` | [`graphs/news.py`](../src/pia/graphs/news.py) | Fetches the feeds once. One batched structured LLM call returns sentiment and an optional risk phrase per ticker. The headline age is computed from the feed, not by the LLM. |
+| `news` | [`graphs/news.py`](../src/pia/graphs/news.py) | One Google News search per ticker (symbol or company name) plus the RSS feeds, fetched in parallel. Headlines must name the symbol or company as a whole word; the headline budget is shared round-robin across tickers. One batched structured LLM call returns sentiment and an optional risk phrase per ticker. The headline age is computed from the feed, not by the LLM. |
 | `decide` | [`decide.py`](../src/pia/decide.py) | Pure scoring of analysts, technicals, trend and news into an `ActionCall` with confidence, target, ATR stop and up to 3 reasons. |
 | `diff` | `graphs/monitor.py` | Compares with the last actions in SQLite (`data/pia.db`) and renders the digest ([`render.py`](../src/pia/render.py)). |
 | `notify` | `graphs/monitor.py` | Sends the digest to Telegram (tickers in bold) and/or email (plain text). |

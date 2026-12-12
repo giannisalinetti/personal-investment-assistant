@@ -14,8 +14,7 @@ from pia.skills import format_monitor_skills_block, select_monitor_skills
 from pia.tools.news_fetcher import (
     fetch_all_feeds,
     filter_relevant_articles,
-    ticker_query_terms,
-    watchlist_google_news_feed,
+    ticker_google_news_feed,
 )
 
 logger = logging.getLogger(__name__)
@@ -49,23 +48,33 @@ def age_label(published: str | None, *, now: datetime | None = None) -> str | No
 
 
 async def collect_headlines(entries: list[WatchlistEntry]) -> tuple[dict[str, list[dict]], list[str]]:
-    # Symbols alone find unrelated stories for short tickers (ANT, MU): search the names too.
-    terms = list(dict.fromkeys(t for e in entries for t in ticker_query_terms(e.ticker, e.name)))
-    feeds = [watchlist_google_news_feed(terms)]
+    # One short Google News search per ticker (symbol OR company name), fetched in parallel.
+    # A single combined query for the whole watchlist gets long enough that Google returns
+    # nothing, and symbols alone miss stories that only name the company.
+    feeds = [ticker_google_news_feed(e.ticker, e.name) for e in entries]
     feeds += [url for url in settings.rss_feed_list if url not in feeds]
     articles, errors = await fetch_all_feeds(feeds)
-    per_ticker = settings.MAX_NEWS_HEADLINES_PER_TICKER
-    budget = settings.MAX_NEWS_HEADLINES_TOTAL
+    relevant = {
+        e.ticker: filter_relevant_articles(articles, ticker=e.ticker, company_name=e.name) for e in entries
+    }
+    return pick_headlines(
+        relevant, per_ticker=settings.MAX_NEWS_HEADLINES_PER_TICKER, total=settings.MAX_NEWS_HEADLINES_TOTAL
+    ), errors
+
+
+def pick_headlines(relevant: dict[str, list[dict]], *, per_ticker: int, total: int) -> dict[str, list[dict]]:
+    """Share the headline budget round-robin, so every ticker with news gets some before
+    any ticker gets more (in watchlist order, the first tickers used to take it all)."""
     out: dict[str, list[dict]] = {}
-    for entry in entries:
-        if budget <= 0:
-            break
-        relevant = filter_relevant_articles(articles, ticker=entry.ticker, company_name=entry.name)
-        picked = relevant[: min(per_ticker, budget)]
-        if picked:
-            out[entry.ticker] = picked
-            budget -= len(picked)
-    return out, errors
+    budget = total
+    for depth in range(per_ticker):
+        for ticker, items in relevant.items():
+            if budget <= 0:
+                return out
+            if depth < len(items):
+                out.setdefault(ticker, []).append(items[depth])
+                budget -= 1
+    return out
 
 
 def _prompt(headlines: dict[str, list[dict]], classes: set[AssetClass]) -> str:

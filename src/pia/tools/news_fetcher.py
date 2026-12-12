@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from datetime import UTC, date, datetime, timedelta
@@ -14,12 +15,6 @@ import httpx
 logger = logging.getLogger(__name__)
 
 NEWS_WINDOW_HOURS = 24
-
-
-def watchlist_google_news_feed(terms: list[str]) -> str:
-    """Build a Google News RSS URL matching any of the terms (symbols, company names)."""
-    query = quote(" OR ".join(f'"{t}"' if " " in t else t for t in terms))
-    return f"https://news.google.com/rss/search?q={query}&hl=en-US&gl=US&ceid=US:en"
 
 
 def short_company_name(company_name: str | None) -> str:
@@ -118,15 +113,24 @@ async def fetch_all_feeds(
     articles: list[dict] = []
     errors: list[str] = []
     async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
-        for url in urls:
-            try:
-                feed_articles = await fetch_feed(url, client=client, window_hours=window_hours)
-                articles.extend(feed_articles)
-                logger.info("Fetched %d recent articles from %s", len(feed_articles), url)
-            except Exception as exc:
-                message = f"RSS feed failed ({url}): {exc}"
-                logger.warning(message)
-                errors.append(message)
+        results = await asyncio.gather(
+            *(fetch_feed(url, client=client, window_hours=window_hours) for url in urls),
+            return_exceptions=True,
+        )
+    seen: set[str] = set()
+    for url, result in zip(urls, results, strict=True):
+        if isinstance(result, BaseException):
+            message = f"RSS feed failed ({url}): {result}"
+            logger.warning(message)
+            errors.append(message)
+            continue
+        logger.info("Fetched %d recent articles from %s", len(result), url)
+        for article in result:
+            key = str(article.get("link") or article.get("title") or "")
+            if key and key in seen:
+                continue  # the same story from several ticker searches
+            seen.add(key)
+            articles.append(article)
     return articles, errors
 
 
