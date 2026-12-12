@@ -75,7 +75,7 @@
   function fillRows(section, entries) {
     const rowsEl = section.querySelector(".wl-rows");
     if (!rowsEl) return;
-    rowsEl.innerHTML = "";
+    rowsEl.replaceChildren();
     rowsFromEntries(entries).forEach((entry) => rowsEl.appendChild(renderRow(entry)));
   }
 
@@ -139,7 +139,11 @@
     });
 
     section.querySelector(".wl-reset")?.addEventListener("click", async () => {
-      if (!window.confirm(`Reset ${label} to YAML defaults?`)) return;
+      const ok = await window.piaConfirm(`Your edits to ${label} will be replaced by the defaults from the YAML file.`, {
+        title: `Reset ${label}?`,
+        confirmLabel: "Reset",
+      });
+      if (!ok) return;
       const res = await apiFetch("/api/settings/watchlists/reset", {
         method: "POST",
         body: JSON.stringify({ asset_class: assetClass }),
@@ -163,7 +167,7 @@
       return;
     }
     const data = await res.json();
-    editors.innerHTML = "";
+    editors.replaceChildren();
     const overridden = new Set(data.overridden_classes || []);
     const labels = data.labels || {};
     const effective = data.effective || {};
@@ -180,7 +184,11 @@
   }
 
   btnResetAll?.addEventListener("click", async () => {
-    if (!window.confirm("Reset all watchlists to YAML defaults? This removes your overlay.")) return;
+    const ok = await window.piaConfirm("All your watchlist edits will be removed and every class goes back to the YAML defaults.", {
+      title: "Reset all watchlists?",
+      confirmLabel: "Reset all",
+    });
+    if (!ok) return;
     const res = await apiFetch("/api/settings/watchlists/reset", {
       method: "POST",
       body: JSON.stringify({}),

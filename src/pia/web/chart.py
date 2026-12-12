@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import math
 
 import pandas as pd
@@ -131,3 +132,28 @@ async def chart_payload(ticker: str, range_key: str) -> dict | None:
         "points": build_series(frame, range_key),
         "moves": detect_moves(frame, range_key),
     }
+
+
+SPARK_SESSIONS = 63  # about 3 months of daily closes
+
+
+async def sparkline(ticker: str) -> dict | None:
+    """Last ~3 months of closes for a card preview, or None without history."""
+    frame = await cached_history(ticker)
+    if frame is None or frame.empty:
+        return None
+    close = frame["close"].astype(float).dropna().iloc[-SPARK_SESSIONS:]
+    if len(close) < 2:
+        return None
+    first, last = float(close.iloc[0]), float(close.iloc[-1])
+    return {
+        "c": [_round(v) for v in close],
+        "sessions": len(close),
+        "chg_pct": round((last / first - 1) * 100, 1) if first else None,
+    }
+
+
+async def sparklines(tickers: list[str]) -> dict[str, dict]:
+    """Card previews for every ticker that has history (fetched concurrently, cached)."""
+    results = await asyncio.gather(*(sparkline(t) for t in tickers), return_exceptions=True)
+    return {t: r for t, r in zip(tickers, results, strict=True) if isinstance(r, dict)}

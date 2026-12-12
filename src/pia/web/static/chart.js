@@ -219,7 +219,7 @@
       }
     }
     // Series lines, EMAs first so Close sits on top
-    for (const s of [...SERIES].reverse()) {
+    for (const s of SERIES.toReversed()) {
       let d = "";
       let pen = false;
       points.forEach((p, i) => {
@@ -391,7 +391,7 @@
       if (ev.target.closest(".move-close")) {
         selectedMove.delete(payload.ticker);
         panel.hidden = true;
-        panel.innerHTML = "";
+        panel.replaceChildren();
         host.querySelectorAll(".move-chip").forEach((c) => c.setAttribute("aria-pressed", "false"));
         svgEl.querySelectorAll(".move-marker").forEach((el) => el.classList.remove("selected"));
       }
@@ -403,8 +403,7 @@
     host.querySelector(".chart-table").innerHTML = `<details><summary>Data table</summary>
       <div class="chart-table-scroll"><table><thead><tr><th>${payload.intraday ? "Time" : "Date"}</th>${columns.map((s) => `<th>${s.label}</th>`).join("")}</tr></thead>
       <tbody>${points
-        .slice()
-        .reverse()
+        .toReversed()
         .map((p) => `<tr><td>${esc(p.t ? p.t.replace("T", " ") : p.d)}</td>${columns.map((s) => `<td>${esc(fine(p[s.key]))}</td>`).join("")}</tr>`)
         .join("")}</tbody></table></div></details>`;
   }

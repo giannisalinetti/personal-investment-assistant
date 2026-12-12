@@ -137,3 +137,43 @@ async def test_intraday_payload_marks_daily_moves_on_visible_days(monkeypatch):
     assert "prev_close" not in week
     assert calls[:2] == ["1m", "1m"] and calls[2] == "5m"  # 1D uses 1-minute bars, 1W 5-minute
     assert (await chart.chart_payload("MSFT", "1m"))["intraday"] is False
+
+
+def test_rows_carry_card_fields():
+    call = _call("MSFT", "BUY", target=637.0, upside_pct=45.0, reasons=["target +45%", "55/58 analysts Buy"])
+    row = _rows(build_dashboard_view(_doc(call), [_entry("MSFT")]))["MSFT"]
+    assert row["price_now"] == "$100"
+    assert row["target_label"] == "$637"
+    assert row["upside_pct"] == 45.0
+    assert row["reasons_list"] == ["target +45%", "55/58 analysts Buy"]
+
+
+def test_view_counts_actions_and_labels_the_run():
+    doc = _doc(_call("MSFT", "BUY"), _call("AAPL"), _call("IBM"), _call("MU", "TRIM"))
+    entries = [_entry(t) for t in ("MSFT", "AAPL", "IBM", "MU")]
+    view = build_dashboard_view(doc, entries)
+    assert view["action_counts"] == {"BUY": 1, "HOLD": 2, "TRIM": 1}
+    assert view["actions"] == 2
+    assert view["last_run_at"] == "2026-12-11T17:30:00+00:00"
+    assert view["last_run_label"]  # human-readable, in the configured timezone
+
+
+def test_run_time_label_is_readable():
+    from pia.web.state_view import run_time_label
+
+    assert run_time_label("2026-12-12T20:52:50.177873+00:00", "UTC") == "12 Dec, 20:52"
+    assert run_time_label("2026-12-12T20:52:50+00:00", "Europe/Rome") == "12 Dec, 21:52"
+    assert run_time_label(None) is None
+    assert run_time_label("not a date") == "not a date"
+
+
+async def test_sparklines_skip_tickers_without_history(monkeypatch):
+    async def history(ticker):
+        return _frame(100) if ticker == "MSFT" else None
+
+    monkeypatch.setattr(chart, "cached_history", history)
+    previews = await chart.sparklines(["MSFT", "GONE"])
+    assert set(previews) == {"MSFT"}
+    msft = previews["MSFT"]
+    assert msft["sessions"] == chart.SPARK_SESSIONS == len(msft["c"])
+    assert msft["chg_pct"] > 0  # the test frame rises steadily

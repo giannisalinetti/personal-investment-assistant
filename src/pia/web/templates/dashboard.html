@@ -1,28 +1,35 @@
 {% extends "base.html" %}
 {% block title %}Dashboard{% endblock %}
 {% block content %}
-<section class="panel">
-  <h1>Monitor dashboard</h1>
-  <p class="muted">Latest BUY / HOLD / TRIM / SELL call per instrument, grouped by asset class. Click a row for details and the price chart.
-    {% if monitor_scheduler %}
-    Scheduled locally at
-    {% for name, time in next_runs.items() %}{{ time }}{% if not loop.last %}, {% endif %}{% endfor %}
-    ({{ timezone }}).
-    {% else %}
-    In-process scheduler is off — use CronJobs / Ofelia / <code>pia monitor</code>.
-    {% endif %}
-  </p>
-  <p class="toolbar">
-    <button type="button" id="btn-refresh-monitor" class="btn primary">Refresh Monitor</button>
-    <span id="monitor-run-status" class="muted" aria-live="polite"></span>
-  </p>
+<div class="dash">
+  <section class="dash-hero">
+    <div>
+      <p class="eyebrow" id="hero-eyebrow">Monitor</p>
+      <h1 id="hero-title">Monitor dashboard</h1>
+      <p class="sub">
+        <span id="hero-sub"></span>
+        {% if monitor_scheduler %}
+        Next runs {% for name, time in next_runs.items() %}{{ time }}{% if not loop.last %}, {% endif %}{% endfor %} ({{ timezone }}).
+        {% else %}
+        Scheduler off: run <code>pia monitor</code>.
+        {% endif %}
+      </p>
+    </div>
+    <div class="hero-actions">
+      <span id="monitor-run-status" class="run-status" role="status"></span>
+      <button type="button" id="btn-refresh-monitor" class="btn primary">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg>
+        Refresh Monitor
+      </button>
+    </div>
+  </section>
   <div id="dashboard-root" data-initial='{{ dashboard | tojson }}'>
     <p class="muted">Loading…</p>
   </div>
-  <p class="refresh-note muted">Auto-refreshes every 10s · <span id="last-refresh">—</span></p>
-</section>
+  <p class="dash-foot"><span>TRIM / SELL apply if you hold the position.</span><span>Auto-refreshes every 10 s · checked <span id="last-refresh">—</span></span></p>
+</div>
 {% endblock %}
 {% block scripts %}
-<script src="/static/chart.js?v=7"></script>
-<script src="/static/dashboard.js?v=10"></script>
+<script src="/static/chart.js?v=8"></script>
+<script src="/static/dashboard.js?v=11"></script>
 {% endblock %}

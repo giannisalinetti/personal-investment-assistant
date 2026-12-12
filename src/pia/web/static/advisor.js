@@ -121,7 +121,7 @@
   }
 
   function clearMainChat() {
-    chat.innerHTML = "";
+    chat.replaceChildren();
     chat.appendChild(chatEmpty);
     chatEmpty.hidden = false;
     viewingHistory = false;
@@ -141,7 +141,7 @@
 
   function renderExchange(userHtml, assistantHtml, { readOnly = false } = {}) {
     chatEmpty.hidden = true;
-    chat.innerHTML = "";
+    chat.replaceChildren();
 
     const userDiv = document.createElement("div");
     userDiv.className = "chat-turn chat-user";
@@ -211,7 +211,7 @@
   function resetLiveTurn() {
     // The model went on to call tools: drop the partial text, keep the bubble for reuse.
     liveText = "";
-    if (liveTurn) liveTurn.innerHTML = "";
+    liveTurn?.replaceChildren();
   }
 
   function finishLiveTurn(html) {
@@ -233,7 +233,7 @@
   }
 
   function renderThreadFromTurns(turns) {
-    chat.innerHTML = "";
+    chat.replaceChildren();
     chat.appendChild(chatEmpty);
     if (!turns.length) {
       chatEmpty.hidden = false;
@@ -279,7 +279,7 @@
     if (!res.ok) return [];
     const data = await res.json();
     const items = data.exchanges || [];
-    sidebarList.innerHTML = "";
+    sidebarList.replaceChildren();
     sidebarEmpty.hidden = items.length > 0;
 
     for (const item of items) {
@@ -525,7 +525,13 @@
   });
 
   btnClear?.addEventListener("click", async () => {
-    if (!window.confirm("Clear all Advisor history? This cannot be undone.")) return;
+    if (
+      !(await window.piaConfirm("Every past Advisor conversation will be deleted. This cannot be undone.", {
+        title: "Clear all Advisor history?",
+        confirmLabel: "Clear all",
+      }))
+    )
+      return;
     const res = await apiFetch("/api/advisor/clear", { method: "POST" });
     if (res.ok) {
       clearMainChat();
@@ -533,6 +539,31 @@
       clearSession();
       await loadSidebar();
     }
+  });
+
+  // ---- Narrow screens: History is a disclosure, New chat / Clear all live in a menu.
+  const layout = document.querySelector(".advisor-layout");
+  const btnHistory = document.getElementById("btn-history");
+  const moreMenu = document.getElementById("advisor-more");
+
+  function setHistoryOpen(open) {
+    layout?.classList.toggle("show-history", open);
+    btnHistory?.setAttribute("aria-expanded", String(open));
+  }
+
+  btnHistory?.addEventListener("click", () => {
+    setHistoryOpen(btnHistory.getAttribute("aria-expanded") !== "true");
+  });
+  // Picking a past chat closes the panel so the conversation is in view.
+  sidebarList?.addEventListener("click", (ev) => {
+    if (ev.target.closest(".sidebar-item")) setHistoryOpen(false);
+  });
+
+  moreMenu?.addEventListener("click", (ev) => {
+    const item = ev.target.closest("[data-action]");
+    if (!item) return;
+    moreMenu.hidePopover();
+    (item.dataset.action === "new" ? btnNew : btnClear)?.click();
   });
 
   window.addEventListener("pagehide", snapshotBeforeLeave);
