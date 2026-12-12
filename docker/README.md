@@ -10,17 +10,18 @@ Architecture: [docs/agent_architecture.md](../docs/agent_architecture.md). Kuber
 |-------------|-----------------|
 | **Podman** *or* **Docker** | `podman --version` or `docker --version` |
 | **Compose provider** | `podman-compose` / `podman compose`, **or** `docker compose` / `docker-compose` |
-| **Ollama on the host** (default LLM) | [ollama.com](https://ollama.com) — must listen on host port `11434` |
-| `.env` at repo root | `cp .env.example .env` then set container host gateway URL (below) |
+| **An LLM** | An Anthropic / OpenAI API key, **or** [Ollama](https://ollama.com) on host port `11434` with the model pulled |
+| `.env` at repo root | `cp .env.example .env`, then set the provider (below) |
 
-Stub / GPU / cloud profiles are optional overrides — see [docs/compose.md](../docs/compose.md).
+Stub / GPU profiles are optional overrides — see [docs/compose.md](../docs/compose.md).
 
-## Quick start — host Ollama (default)
+## Quick start
 
 ```bash
 cd /path/to/personal-investment-assistant
 cp .env.example .env
-# Set OLLAMA_MODEL / secrets. Prefer ./docker/up.sh so networking overrides apply:
+# Cloud model: PIA_LLM_PROVIDER=anthropic + ANTHROPIC_API_KEY (or openai + OPENAI_API_KEY). Nothing else.
+# Local model: PIA_LLM_PROVIDER=ollama + OLLAMA_MODEL (pulled). up.sh applies the networking override:
 #   Linux Podman  — pasta → host 127.0.0.1:11434 (no OLLAMA_HOST change)
 #   Docker Desktop Mac — host.docker.internal (Metal; no OLLAMA_HOST change)
 #   Docker Engine Linux — host.docker.internal + export OLLAMA_HOST=0.0.0.0:11434
@@ -35,7 +36,7 @@ Dashboard: http://127.0.0.1:8765
 
 | Command | Equivalent |
 |---------|------------|
-| `make up` / `./docker/up.sh` | Build + start default stack (host Ollama) |
+| `make up` / `./docker/up.sh` | Build + start default stack (LLM from `.env`) |
 | `make build` | Build `localhost/pia:local` only |
 | `make down` | Stop Compose stack |
 | `make logs` | Follow `pia-web` logs (web UI, scheduler, Telegram bot) |
@@ -73,7 +74,7 @@ podman-compose -f docker/compose.yml -f docker/compose.stub.yml --profile stub r
 
 | Profile / override | Purpose |
 |--------------------|---------|
-| (default) | `pia-web` (incl. Telegram bot) + one-shot `pia-run` — **host Ollama** or cloud via `.env` |
+| (default) | `pia-web` (incl. Telegram bot) + one-shot `pia-run`; cloud model or host Ollama via `.env` |
 | `--profile stub` + `compose.stub.yml` | OpenAI-compatible stub |
 | `--profile gpu` + `compose.gpu.yml` | Real vLLM on NVIDIA |
 | `--profile schedule` + `compose.schedule.yml` | Ofelia (set `PIA_MONITOR_SCHEDULER=false`) |

@@ -1,125 +1,111 @@
 # PIA - Personal Investment Assistant
 
-PIA is an agent-based tool implemented with LangGraph to help make decisions on **stocks**, **ETFs**, and **ETCs**.
+PIA watches your watchlist of **stocks**, **ETFs** and **ETCs** and helps you decide what to do with them. The **Monitor** runs three times a day and gives each instrument a **BUY / HOLD / TRIM / SELL** call from analyst targets, technicals, trend and news. The **Advisor** answers questions about it ("Should I buy ASML?", "How should I split €50k across my ETFs?", "Why did MU drop yesterday?"). You use it from a web dashboard, Telegram or the terminal. It's built with LangGraph and runs on a cloud model or entirely on your own machine.
 
-## Requirements (home / laptop)
+## Choose your model
 
-To **run** PIA as an always-on stack you need all of the following:
+PIA needs one LLM. Pick either column; both run the same features, and you can switch with one line in `.env`.
 
-| Requirement | Notes |
-|-------------|--------|
-| **Podman** *or* **Docker** | Container runtime |
-| **Compose provider** | `podman-compose` / `podman compose`, **or** `docker compose` / `docker-compose` |
-| **Ollama on the host** | Default LLM — install from [ollama.com](https://ollama.com); keep it running on port `11434`. **Pull models yourself** (`ollama pull …`); PIA/Compose never auto-pull from `.env` |
-| Repo checkout | Includes `watchlists/` and `.agents/skills/` |
+| | **Cloud model** (Anthropic Claude, OpenAI) | **Local model** (Ollama on your machine) |
+|---|---|---|
+| Setup | An API key in `.env` | Install Ollama, pull a model |
+| Answer quality | Best: reliable tool use and routing, clear wording | Good with `qwen3:8b`; small models sometimes skip a tool or misroute a question |
+| Speed | A few seconds per answer | Depends on your GPU; slow on CPU only |
+| Cost | Pay per use: about 1 cent per Monitor run and a few cents per question with `claude-sonnet-5-5` | Free after the hardware |
+| Privacy | Tickers, headlines and your questions go to the provider | Prompts stay on your machine |
+| Hardware | Any machine | A GPU with ~8 GB VRAM for `qwen3:8b`; CPU-only works with a 3B model |
 
-Optional: Telegram bot token (`TELEGRAM_*` in `.env`) for Advisor chat. Cluster deploy uses Kubernetes or OpenShift instead — see docs below.
+Either way, PIA fetches prices from Yahoo Finance and headlines from Google News and other RSS feeds, so your tickers reach those services. To run a model on a GPU server or cluster (vLLM, OpenShift AI), see [Deploying](#deploying).
 
-## Quick start — Run (Compose)
+## Requirements
 
-PIA talks to **Ollama on the host**. Compose does **not** start Ollama and does **not** download models — you install Ollama once, pull a model, then start PIA.
+- **Podman** or **Docker**, with Compose (`podman-compose`, `podman compose`, `docker compose` or `docker-compose`).
+- **Either** an Anthropic or OpenAI API key, **or** Ollama on the host.
+- Optional: a Telegram bot for alerts and chat, and SMTP credentials for email alerts.
 
-### 1. Install and start Ollama
-
-Install from [ollama.com](https://ollama.com), then make sure the daemon is running on port `11434`.
-
-**macOS**
-
-```bash
-# After installing the Ollama app from ollama.com:
-open -a Ollama
-```
-
-**Linux**
+## Quick start
 
 ```bash
-# Install (official script — see https://ollama.com/download/linux for details)
-curl -fsSL https://ollama.com/install.sh | sh
-
-# Start / enable the service (typical systemd install)
-sudo systemctl enable --now ollama
-# Check it is up:
-systemctl status ollama
-curl -sf http://127.0.0.1:11434/api/tags >/dev/null && echo "Ollama is listening"
-```
-
-If `systemctl` is not used on your distro, run `ollama serve` in a terminal (or follow your package’s docs) so something is listening on `11434`.
-
-### 2. Pull a model (required)
-
-Set the same name in `.env` as `OLLAMA_MODEL`. PIA only **uses** that name; it never runs `ollama pull` for you.
-
-```bash
-# Recommended default (matches .env.example) — fits a typical ~8 GB VRAM laptop GPU
-ollama pull qwen3:8b
-ollama list   # confirm the model is present
-```
-
-**Model ideas for a local machine**
-
-| Hardware | Example `OLLAMA_MODEL` | Notes |
-|----------|------------------------|--------|
-| Average GPU (~8 GB VRAM) | `qwen3:8b` (default) | Good balance for Monitor + Advisor |
-| Average GPU (lighter) | `qwen2.5:7b` or `llama3.1:8b` | Solid fallbacks if Qwen3 misbehaves |
-| Stronger GPU (~12–16 GB) | `qwen3:14b` | Better Advisor quality, slower |
-| CPU only (no GPU) | `llama3.2:3b` or `qwen2.5:3b` | Usable; expect slower replies — avoid 7B+ on CPU if you can |
-
-Then point `.env` at it, for example:
-
-```bash
-PIA_LLM_PROVIDER=ollama
-OLLAMA_MODEL=qwen3:8b
-# CPU-only example instead:
-# OLLAMA_MODEL=llama3.2:3b
-```
-
-### 3. Start PIA
-
-```bash
-cd /path/to/personal-investment-assistant
+git clone https://github.com/giannisalinetti/personal-investment-assistant.git
+cd personal-investment-assistant
 cp .env.example .env
-# Edit .env: set OLLAMA_MODEL (see above). Prefer ./docker/up.sh so networking is set for you:
-#   Linux Podman — pasta → host 127.0.0.1 (no OLLAMA_HOST change)
-#   Docker Desktop Mac — host.docker.internal (Metal)
-#   Docker Engine Linux — host.docker.internal + OLLAMA_HOST=0.0.0.0:11434 on the host
-
-./docker/up.sh
-# same as: make up
 ```
 
-Dashboard: http://127.0.0.1:8765
+### 1A. Cloud model
 
-If Advisor fails with a connection error, see [docs/compose.md](docs/compose.md) troubleshooting (runtime-specific Ollama listen / URL rules). Never use `http://localhost:11434` *inside* a container.
-
-Default Monitor schedule is in-process APScheduler inside `pia web` (08:00 / 13:00 / 17:30). Set `PIA_MONITOR_SCHEDULER=false` if you use K8s CronJobs or Compose Ofelia instead.
-
-Full Compose guide (profiles, volumes, troubleshooting): [docs/compose.md](docs/compose.md).
-
-## Develop (uv)
-
-For contributors and CLI tools without containers:
+Get an API key and put it in `.env`:
 
 ```bash
-uv sync
-cp .env.example .env   # OLLAMA_BASE_URL=http://localhost:11434 is fine on the host
-open -a Ollama
-ollama pull qwen3:8b   # same model as OLLAMA_MODEL — PIA does not pull it
-uv run pia web         # http://127.0.0.1:8765, plus the Telegram bot when TELEGRAM_* are set
-# also: uv run pia ask "…" | pia monitor --print | pia console | pia --help
-make check             # ruff + mypy + pytest (dev group installed by uv sync)
+# Anthropic: key from https://console.anthropic.com
+PIA_LLM_PROVIDER=anthropic
+ANTHROPIC_API_KEY=sk-ant-...
+ANTHROPIC_MODEL=claude-sonnet-5-5
+
+# or OpenAI: key from https://platform.openai.com
+PIA_LLM_PROVIDER=openai
+OPENAI_API_KEY=sk-...
+OPENAI_MODEL=gpt-6.2-sol
 ```
 
-## Documentation
+API usage is billed separately from a Claude or ChatGPT subscription: the account needs API credits.
 
-| Guide | Description |
-|-------|-------------|
-| [docs/compose.md](docs/compose.md) | Docker / Podman Compose (home packaging) |
-| [docs/kubernetes.md](docs/kubernetes.md) | Kubernetes deploy |
-| [docs/openshift.md](docs/openshift.md) | OpenShift + OpenShift AI (vLLM serving) |
-| [docs/agent_architecture.md](docs/agent_architecture.md) | LangGraph Monitor + Advisor design |
-| [docs/README.md](docs/README.md) | Index + **keep docs updated** rule |
+### 1B. Local model
 
-Short pointers: [docker/README.md](docker/README.md), [deploy/k8s/README.md](deploy/k8s/README.md). Product spec: [SPEC.md](SPEC.md).
+Install [Ollama](https://ollama.com), make sure it's running on port `11434`, and pull a model. PIA never pulls models itself.
+
+```bash
+# macOS: install the app from ollama.com, then
+open -a Ollama
+# Linux
+curl -fsSL https://ollama.com/install.sh | sh
+sudo systemctl enable --now ollama
+
+ollama pull qwen3:8b
+```
+
+`.env` already defaults to it (`PIA_LLM_PROVIDER=ollama`, `OLLAMA_MODEL=qwen3:8b`). Other sizes:
+
+| Hardware | `OLLAMA_MODEL` |
+|---|---|
+| GPU, ~8 GB VRAM | `qwen3:8b` (default); `llama3.1:8b` as a fallback |
+| GPU, 12–16 GB VRAM | `qwen3:14b`: better Advisor answers, slower |
+| CPU only | `llama3.2:3b` or `qwen2.5:3b`: expect slow replies |
+
+### 2. Start PIA
+
+The same command for both paths:
+
+```bash
+./docker/up.sh        # or: make up
+```
+
+Open the dashboard at http://127.0.0.1:8765 and press **Refresh Monitor** for the first run. `up.sh` picks the networking that lets the containers reach Ollama on the host (Linux Podman, Docker Desktop and Docker Engine differ); with a cloud model it changes nothing. On Docker Engine for Linux, a local model also needs `OLLAMA_HOST=0.0.0.0:11434` on the host: see [docs/compose.md](docs/compose.md).
+
+### 3. Optional: Telegram
+
+1. In Telegram, send `/newbot` to **@BotFather** and copy the token.
+2. Send your new bot any message, then open `https://api.telegram.org/bot<TOKEN>/getUpdates` and copy the number in `"chat":{"id":…}`.
+3. Set both in `.env` and restart:
+
+```bash
+TELEGRAM_BOT_TOKEN=123456789:AA...
+TELEGRAM_CHAT_ID=123456789
+```
+
+PIA then sends the Monitor digests to that chat and answers `/brief`, `/ask <question>`, `/clear` and `/status` there. It ignores every other chat.
+
+## Mixed setups
+
+The Monitor and the Advisor can use different providers. A common split keeps the Monitor's frequent, simple calls local and sends only your questions to a cloud model:
+
+```bash
+PIA_LLM_MONITOR_PROVIDER=ollama
+PIA_LLM_ADVISOR_PROVIDER=anthropic
+OLLAMA_MODEL=qwen3:8b
+ANTHROPIC_API_KEY=sk-ant-...
+```
+
+Unset values fall back to `PIA_LLM_PROVIDER`.
 
 ## What the Monitor sends
 
@@ -145,93 +131,55 @@ PIA · Fri 11 Dec · 17:30 · 2 actions
 - **17:30:** always sends the full digest.
 - **Manual runs** (dashboard **Refresh Monitor**, `pia monitor`): always send the full digest. `--quiet` refreshes without sending; `--print` writes the digest to stdout.
 
+Digests go to Telegram and, with `EMAIL_ENABLED=true`, to email.
+
 ### Price chart and notable moves
 
 Click a dashboard row to see its price chart. **1D** and **1W** show 5-minute bars, and 1D adds a previous-close line. **1M–1Y** show the daily close with EMA 50 and EMA 200. Every range shows the analyst target and the stop.
 
-- **Markers:** ▲/▼ markers show the range's largest daily moves, at most 8 of them. A day counts when its move is at least 3% and at least 2.5× the stock's recent daily volatility.
-- **Move details:** clicking a marker, or a chip under the chart, shows:
-  - the benchmark's move that day (S&P 500, DAX, AEX, FTSE 100 or CAC 40, by listing), with the move labelled *stock-specific* or *mostly market-wide*;
-  - an *Earnings news* tag when the headlines are about results;
-  - the most relevant Google News headlines from that session and the one before;
-  - a one-line **likely driver** written by the LLM from those headlines only, or "No clear catalyst".
-- **Caveat:** the explanation shows that the news and the move happened together, not that the news caused it.
-- **Cache:** explanations are cached in `data/pia.db`.
+- **Markers:** ▲/▼ mark the range's largest daily moves, at most 8. A day counts when its move is at least 3% and at least 2.5× the stock's recent daily volatility.
+- **Move details:** clicking a marker shows the benchmark's move that day (labelled *stock-specific* or *mostly market-wide*), an *Earnings news* tag when relevant, the session's headlines, and a one-line **likely driver** written by the LLM from those headlines only. It shows that the news and the move happened together, not that one caused the other.
 
 A ticker that Yahoo Finance has no data for shows as **NO DATA**. One added in Settings after the last run shows as **PENDING**.
 
+## The Advisor
+
+Ask in the web chat, with `/ask` on Telegram, or with `pia ask` in a terminal. The Advisor routes each question:
+
+- **"Should I buy ASML?"**: a card with the same BUY/HOLD/TRIM/SELL call, target and stop as the Monitor, for any ticker, on the watchlist or not.
+- **"Why did MSFT jump on 30 July?"**: the move with the market context and the likely driver.
+- **Anything else** ("best ETF last month", "split €50k across my ETFs", "lowest RSI in tech"): an agent that uses tools for quotes, performance, risk, analysts, news, indicator scans and allocation, and quotes only their numbers.
+
+**Brief** (`/brief`) repeats the latest Monitor digest without an LLM call. Conversations are kept per surface in `data/pia.db`; **Clear** (`/clear`) starts over.
+
 ## Watchlists
 
-Edit separate files under `watchlists/`:
+Edit `watchlists/stock.yaml`, `watchlists/etf.yaml` and `watchlists/etc.yaml`, or use **Settings** in the dashboard (saved to `data/watchlists_override.json`).
 
-- `watchlists/stock.yaml`
-- `watchlists/etf.yaml`
-- `watchlists/etc.yaml`
+## Develop (uv)
 
-## LLM providers
-
-Default is **Ollama on the host** (see Quick start). For cloud / SOTA APIs, change `.env` and restart `pia web`. Watchlist tickers, signals, and headlines are sent to the provider you choose.
-
-### Anthropic (example)
-
-Use a cloud Claude model for everything:
+To run without containers you need [uv](https://docs.astral.sh/uv/) and Python 3.12 (`uv python install 3.12` if uv doesn't fetch it on its own):
 
 ```bash
-PIA_LLM_PROVIDER=anthropic
-ANTHROPIC_API_KEY=sk-ant-...          # from console.anthropic.com
-ANTHROPIC_MODEL=claude-sonnet-5-5
+uv sync
+uv run pia web                 # dashboard, scheduler and Telegram bot: http://127.0.0.1:8765
+uv run pia ask "Should I buy ASML?"
+uv run pia monitor --print     # one Monitor run, digest to stdout
+uv run pia --help              # also: pia bot, pia console
+make check                     # ruff, mypy, pytest
 ```
 
-Or keep Monitor cheap/local and use Anthropic only for Advisor:
+On the host, a local model uses `OLLAMA_BASE_URL=http://localhost:11434` (the `.env.example` default).
 
-```bash
-PIA_LLM_PROVIDER=ollama               # default fallback
-PIA_LLM_MONITOR_PROVIDER=ollama
-PIA_LLM_ADVISOR_PROVIDER=anthropic
-OLLAMA_MODEL=qwen3:8b                 # still needed for Monitor
-ANTHROPIC_API_KEY=sk-ant-...
-ANTHROPIC_MODEL=claude-sonnet-5-5
-```
+## Deploying
 
-Compose still needs a reachable `OLLAMA_BASE_URL` if Monitor (or either side) uses Ollama. With `PIA_LLM_PROVIDER=anthropic` alone, host Ollama is optional.
+| Guide | What it covers |
+|---|---|
+| [docs/compose.md](docs/compose.md) | Docker / Podman Compose at home: profiles, Ollama networking per runtime, vLLM on a local NVIDIA GPU, scheduling with Ofelia, troubleshooting |
+| [docs/kubernetes.md](docs/kubernetes.md) | Kubernetes: CronJobs, cloud-only, stub and GPU (vLLM) overlays |
+| [docs/openshift.md](docs/openshift.md) | OpenShift and OpenShift AI model serving |
+| [deploy/otel/README.md](deploy/otel/README.md) | OpenTelemetry traces (GenAI spans) to the Aspire Dashboard |
 
-### OpenAI
+## How it works
 
-```bash
-PIA_LLM_PROVIDER=openai
-OPENAI_API_KEY=sk-...
-OPENAI_MODEL=gpt-6.2-sol
-# OPENAI_BASE_URL=   # leave empty for api.openai.com
-```
-
-### vLLM / OpenAI-compatible (Compose `gpu`, Kubernetes, or OpenShift AI)
-
-```bash
-PIA_LLM_PROVIDER=vllm
-OPENAI_BASE_URL=http://vllm:8000/v1   # or an RHOAI route
-OPENAI_MODEL=Qwen/Qwen3-8B
-OPENAI_API_KEY=not-needed
-```
-
-Inside Compose containers pointing at **host** Ollama, prefer `./docker/up.sh` (it applies `compose.podman.yml` or `compose.docker.yml`). Manual examples:
-
-```bash
-# Linux Podman + compose.podman.yml
-OLLAMA_BASE_URL=http://127.0.0.1:11434
-# Docker (Desktop or Engine)
-OLLAMA_BASE_URL=http://host.docker.internal:11434
-# Podman Desktop Mac (no pasta override)
-OLLAMA_BASE_URL=http://host.containers.internal:11434
-```
-
-## Agent skills
-
-Runtime skills live in `.agents/skills/` ([agentskills.io](https://agentskills.io/specification)). They auto-activate by asset class and intent for Advisor, and as a lean subset for Monitor LLM polish/scoring.
-
-## Telemetry
-
-See [deploy/otel/README.md](deploy/otel/README.md) for Aspire Dashboard on Podman and OTLP GenAI traces.
-
-## More
-
-See [SPEC.md](SPEC.md) for Telegram, scheduled runs, and the full specification. Prefer [docs/](docs/) for day-to-day operator and architecture reading.
+[docs/agent_architecture.md](docs/agent_architecture.md) describes the Monitor, moves and Advisor graphs, the decision rules, tools and memory. Runtime skills that tune prompts per asset class live in `.agents/skills/` ([agentskills.io](https://agentskills.io/specification)). The product requirements are in [SPEC.md](SPEC.md), and [docs/README.md](docs/README.md) indexes all documentation.

@@ -48,3 +48,43 @@ async def test_embedded_bot_shares_the_web_advisor_and_stops_cleanly(monkeypatch
         polling.assert_awaited_once_with(drop_pending_updates=True, bootstrap_retries=-1)
         await bot_app.stop_embedded(application)
         shutdown.assert_awaited_once()
+
+
+async def test_stop_inside_pia_web_stops_only_the_bot(monkeypatch):
+    import asyncio
+
+    from pia.bot import telegram_handlers as handlers
+
+    monkeypatch.setattr(settings, "TELEGRAM_CHAT_ID", "42")
+    application = mock.MagicMock()
+    application.bot_data = {handlers.EMBEDDED_KEY: True}
+    application.updater.running = True
+    application.updater.stop = mock.AsyncMock()
+    application.running = True
+    application.stop = mock.AsyncMock()
+    update = mock.MagicMock()
+    update.effective_chat.id = 42
+    update.message.reply_text = mock.AsyncMock()
+    context = mock.MagicMock(application=application)
+
+    await handlers.stop_command(update, context)
+    await asyncio.sleep(0)  # let the background stop task run
+
+    application.stop_running.assert_not_called()  # would stop pia web's event loop
+    application.updater.stop.assert_awaited_once()
+    application.stop.assert_awaited_once()
+    assert "web dashboard keeps running" in update.message.reply_text.await_args.args[0]
+
+
+async def test_stop_in_standalone_bot_ends_polling(monkeypatch):
+    from pia.bot import telegram_handlers as handlers
+
+    monkeypatch.setattr(settings, "TELEGRAM_CHAT_ID", "42")
+    application = mock.MagicMock()
+    application.bot_data = {}
+    update = mock.MagicMock()
+    update.effective_chat.id = 42
+    update.message.reply_text = mock.AsyncMock()
+
+    await handlers.stop_command(update, mock.MagicMock(application=application))
+    application.stop_running.assert_called_once_with()

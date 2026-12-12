@@ -1,29 +1,29 @@
 # Deploy with Docker / Podman Compose
 
-**Home packaging** for PIA (Phase **5a**). Short pointer: [`docker/README.md`](../docker/README.md). Helpers: [`docker/up.sh`](../docker/up.sh) and root `Makefile` (`make up`).
+**Home packaging** for PIA. Short pointer: [`docker/README.md`](../docker/README.md). Helpers: [`docker/up.sh`](../docker/up.sh) and root `Makefile` (`make up`).
 
 Architecture context: [agent_architecture.md](agent_architecture.md). For Kubernetes / OpenShift see [kubernetes.md](kubernetes.md) and [openshift.md](openshift.md).
 
 ## Prerequisites
 
-You need **all** of the following for the default home stack:
+You need:
 
 | Requirement | Details |
 |-------------|---------|
 | **Podman** *or* **Docker** | Container runtime (`podman --version` or `docker --version`) |
 | **Compose provider** | One of: `podman-compose`, `podman compose`, `docker compose` (v2 plugin), or `docker-compose` |
-| **Ollama on the host** | Default LLM — install from [ollama.com](https://ollama.com); keep the daemon running on host port `11434`. Ollama is **not** started by Compose. |
+| **An LLM** | **Either** an Anthropic / OpenAI API key (cloud) **or** [Ollama](https://ollama.com) running on the host port `11434` with your model pulled (local). Compose never starts Ollama or pulls models. See [Choose your model](../README.md#choose-your-model). |
 | Repo checkout | Includes `watchlists/` and `.agents/skills/` |
 
 Optional:
 
 - Telegram (`TELEGRAM_*` in `.env`) for Advisor bot
-- NVIDIA GPU + Compose `--profile gpu` for in-stack vLLM (instead of host Ollama)
+- NVIDIA GPU + Compose `--profile gpu` for in-stack vLLM
 - Stub profile for smoke tests without Ollama
 
 ```bash
 cd /path/to/personal-investment-assistant
-cp .env.example .env   # edit secrets / OLLAMA_BASE_URL (see Host Ollama below)
+cp .env.example .env   # set the provider and its key or model (see Quick starts)
 ```
 
 One-shot helper (builds image + default `up`):
@@ -62,14 +62,28 @@ Project name is `pia` (named volumes like `pia_pia-data`).
 
 | Profile / override | Purpose |
 |--------------------|---------|
-| (default) | `pia-web` (incl. Telegram bot) + one-shot `pia-run` — LLM from `.env` (usually host Ollama) |
+| (default) | `pia-web` (incl. Telegram bot) + one-shot `pia-run`; LLM from `.env`: cloud API or host Ollama |
 | `--profile stub` + `compose.stub.yml` | OpenAI-compatible stub (Service DNS alias `vllm`) |
 | `--profile gpu` + `compose.gpu.yml` | Real [vLLM](https://docs.vllm.ai/) on NVIDIA |
 | `--profile schedule` + `compose.schedule.yml` | Ofelia external cron (mutually exclusive with in-process scheduler) |
 
 ## Quick starts
 
-### Host Ollama (default — Mac / Linux)
+### Cloud model (Anthropic or OpenAI)
+
+```bash
+PIA_LLM_PROVIDER=anthropic          # or openai (OPENAI_API_KEY, OPENAI_MODEL)
+ANTHROPIC_API_KEY=sk-ant-...
+ANTHROPIC_MODEL=claude-sonnet-5-5
+```
+
+```bash
+./docker/up.sh
+```
+
+Nothing else is needed: no Ollama, no extra Compose file. On Linux Podman, `up.sh` still applies the pasta override from the local path below; it only adds a route to host port 11434 and doesn't affect calls to the provider. The provider receives watchlist tickers, headlines and your Advisor questions.
+
+### Local model (Ollama on the host)
 
 Ollama stays on the **host**. Prefer `./docker/up.sh` / `make up` so the right networking override is applied automatically.
 
@@ -142,16 +156,6 @@ OPENAI_MODEL=Qwen/Qwen3-8B
 OPENAI_API_KEY=not-needed
 ```
 
-### Cloud-only (no stub / no vLLM container)
-
-```bash
-PIA_LLM_PROVIDER=anthropic   # or openai
-ANTHROPIC_API_KEY=...
-podman-compose -f docker/compose.yml up -d
-```
-
-Cloud mode sends watchlist tickers, signals, and headlines to the provider.
-
 ## Monitor scheduling
 
 ### Default: in-process APScheduler
@@ -223,6 +227,8 @@ Containers set `PIA_WEB_HOST=0.0.0.0` and publish **8765**. If the port is reach
 | Advisor “Connection refused” (Mac Desktop) | Wrong URL — use `host.docker.internal` (Docker) or `host.containers.internal` (Podman); never `localhost` inside the container |
 | `OLLAMA_BASE_URL=http://localhost:11434` inside a container | That is the container loopback, not the host — use `make up` overrides or the table above |
 | Stub works but Ollama does not | Wrong host gateway or leftover `PIA_LLM_PROVIDER=vllm` |
+| “The Advisor model is unavailable (… credit balance is too low …)” | The API account has no credits. API usage is billed separately from a Claude or ChatGPT subscription: add credits in the provider console |
+| “… API_KEY is required” in the logs | `PIA_LLM_PROVIDER` (or the Monitor / Advisor override) names a cloud provider whose key is empty |
 | Double Monitor runs | Ofelia **and** `PIA_MONITOR_SCHEDULER=true` |
 | Empty dashboard | No successful Monitor yet — Refresh Monitor or `compose run … pia-run` |
 | Image pull `pia:local` denied | Use `localhost/pia:local` (Podman short-name resolution) |
