@@ -12,7 +12,7 @@ Operator and architecture guides for Personal Investment Assistant.
 | [plans/get_risk_tool.md](plans/get_risk_tool.md) | Advisor `get_risk` (std / beta / max drawdown) |
 | [plans/allocation_advisor.md](plans/allocation_advisor.md) | Stated-capital allocation + investor preferences |
 
-Deep product specification remains in [`../SPEC.md`](../SPEC.md). Env template: [`../.env.example`](../.env.example).
+Product requirements (what PIA must and must not do): [`../SPEC.md`](../SPEC.md). Setup and model choice: [`../README.md`](../README.md). Env template: [`../.env.example`](../.env.example).
 
 ## Keep docs in sync
 
@@ -24,4 +24,6 @@ When you change any of the following, update the matching file under `docs/` in 
 | Compose files, profiles, Ofelia, host Ollama URLs | `compose.md` |
 | `deploy/k8s/` manifests, CronJobs, overlays | `kubernetes.md` |
 | OpenShift Routes, RHOAI / InferenceService wiring | `openshift.md` |
-| LLM provider env vars | all deploy guides that mention providers + `.env.example` |
+| LLM provider env vars | all deploy guides that mention providers + `.env.example` + README "Choose your model" |
+| User-visible behaviour (calls, notifications, Advisor answers, Telegram commands) | `../SPEC.md` and the README |
+| `pia` commands or their options | README "Develop", `agent_architecture.md` "Related entry points" |
