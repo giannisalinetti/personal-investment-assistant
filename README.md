@@ -158,7 +158,7 @@ Edit `watchlists/stock.yaml`, `watchlists/etf.yaml` and `watchlists/etc.yaml`, o
 
 ## Develop (uv)
 
-To run without containers:
+To run without containers you need [uv](https://docs.astral.sh/uv/) and Python 3.12 (`uv python install 3.12` if uv doesn't fetch it on its own):
 
 ```bash
 uv sync
