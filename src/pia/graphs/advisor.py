@@ -50,7 +50,7 @@ from pia.config import ASSET_CLASS_LABELS, AssetClass, WatchlistEntry, load_watc
 from pia.graphs.advisor_tools import TOOL_STATUS, TOOLS, resolve_entries, verdict_for
 from pia.graphs.moves import explain_move
 from pia.investor_preferences import format_preferences_block, load_preferences
-from pia.llm import get_advisor_llm
+from pia.llm import get_advisor_llm, structured
 from pia.models import ActionCall
 from pia.skills import format_skills_block, select_skills
 from pia.state_persistence import is_state_stale, load_calls, load_state, stale_state_warning
@@ -196,7 +196,7 @@ async def _route_question(state: AdvisorState) -> tuple[Route, list[WatchlistEnt
     watchlist = load_watchlist()
     history = prior_turns(state.get("messages") or [], 4)
     try:
-        llm = get_advisor_llm(temperature=0.0).with_structured_output(Route)
+        llm = structured(get_advisor_llm(temperature=0.0), Route)
         route = await llm.ainvoke(_router_prompt(question, watchlist, history))
         if not isinstance(route, Route):
             route = Route.model_validate(route)
@@ -274,7 +274,7 @@ async def write_card_node(state: AdvisorState) -> dict:
         why: list[str] | None = None
         risk: str | None = None
         try:
-            llm = get_advisor_llm(temperature=0.2).with_structured_output(CardWording)
+            llm = structured(get_advisor_llm(temperature=0.2), CardWording)
             wording = await llm.ainvoke(
                 _card_prompt(call, verdict.get("evidence"), verdict.get("headlines") or [], question)
             )
@@ -303,7 +303,7 @@ async def brief_node(state: AdvisorState) -> dict:
             errors.append(f"refresh failed ({exc})")
     if document is None:
         return {
-            "answer": "No Monitor run yet. Run the Monitor first (dashboard Refresh or pia-run).",
+            "answer": "No Monitor run yet. Run the Monitor first (dashboard Refresh or `pia monitor`).",
             "errors": errors,
         }
 
@@ -401,7 +401,8 @@ Rules:
 - Never call a stock an ETF or vice versa; respect the [stock]/[etf]/[etc] tags.
 - Frame the output as considerations and trade-offs. State assumptions only where the preferences leave a gap.
 - Be compact: lead with 1-3 sentences, then at most 5 short bullets.
-- Plain text only: no markdown headings, no **bold**, no [markdown](links)."""
+- Plain text only: no markdown headings, no **bold**, no [markdown](links).
+- No disclaimers ("not financial advice", "do your own research"): the user knows."""
 
 
 def _calls_block(calls: list[ActionCall], scope: AssetClass | None) -> str:
@@ -528,9 +529,14 @@ def links_footer(headlines: list[dict], tickers: list[str]) -> str | None:
     return "LINKS\n" + "\n".join(lines) if lines else None
 
 
+_DISCLAIMER_LINE = re.compile(
+    r"^\W*(this is )?not (financial|investment) advice\W*$", re.IGNORECASE | re.MULTILINE
+)
+
+
 def finalize(text: str, *, max_chars: int = MAX_ANSWER_CHARS) -> str:
-    """Collapse blank-line runs and cap the length."""
-    body = text.strip()
+    """Drop stand-alone disclaimer lines, collapse blank-line runs and cap the length."""
+    body = _DISCLAIMER_LINE.sub("", text).strip()
     body = re.sub(r"\n{3,}", "\n\n", body)
     if len(body) > max_chars:
         body = body[: max_chars - 1].rstrip() + "…"

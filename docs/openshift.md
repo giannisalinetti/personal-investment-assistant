@@ -79,7 +79,7 @@ In the OpenShift AI / Data Science UI (or `oc get inferenceservices -n <serving-
 1. Deploy or select a model served with a **vLLM** (or OpenAI-compatible) runtime.
 2. Note:
    - **External or in-cluster URL** for chat completions (must include the `/v1` API root PIA expects as `OPENAI_BASE_URL`)
-   - **Model id** as registered on the server (used as `OPENAI_MODEL` / `VLLM_MODEL`)
+   - **Model id** as registered on the server (used as `OPENAI_MODEL`)
    - **Auth token** if the endpoint requires `Authorization: Bearer …` (map to `OPENAI_API_KEY`)
 
 In-cluster example (names vary by RHOAI version):
@@ -100,8 +100,8 @@ Do **not** deploy the in-tree `overlays/gpu` vLLM pod if RHOAI already serves th
 
 ```bash
 PIA_LLM_PROVIDER=vllm
-OPENAI_BASE_URL=https://<inference-route>/v1   # or LLM_BASE_URL=
-OPENAI_MODEL=<served-model-id>                 # or VLLM_MODEL=
+OPENAI_BASE_URL=https://<inference-route>/v1
+OPENAI_MODEL=<served-model-id>
 OPENAI_API_KEY=<token-if-required>
 PIA_MONITOR_SCHEDULER=false
 PIA_WEB_HOST=0.0.0.0
@@ -157,7 +157,7 @@ Or copy `deploy/k8s/base` into a cluster-specific overlay that:
 
 ### Shared storage
 
-- PVC for `/app/data` (and logs) shared by CronJob Jobs, `pia-web`, and `pia-bot` (same pattern as [kubernetes.md](kubernetes.md)). UI watchlist overrides are stored here as `watchlists_override.json`.
+- PVC for `/app/data` (and logs) shared by CronJob Jobs and `pia-web` (same pattern as [kubernetes.md](kubernetes.md)). UI watchlist overrides are stored here as `watchlists_override.json`.
 - Watchlists via ConfigMap mount at `/app/watchlists` (typically read-only defaults).
 
 ### Route for the web UI
@@ -171,7 +171,7 @@ Set `PIA_WEB_TOKEN` when the Route is reachable beyond the cluster. Default app 
 
 ### Telegram bot
 
-- Deployment `pia-bot` with **replicas: 1** (long polling).
+- Runs inside the `pia-web` Deployment (`PIA_TELEGRAM_ENABLED`), which stays at **replicas: 1** with a `Recreate` rollout (one long-polling client).
 - For HA, migrate to Telegram webhooks behind a Route before scaling.
 
 ## 5. Networking summary
@@ -200,12 +200,12 @@ Ensure NetworkPolicies (if any) allow the `pia` namespace to reach the serving n
 | Symptom | Likely cause |
 |---------|----------------|
 | `APIConnectionError` to model | Wrong `OPENAI_BASE_URL`, missing `/v1`, NetworkPolicy, or TLS trust |
-| 404 / model not found | `OPENAI_MODEL` / `VLLM_MODEL` ≠ served model id |
+| 404 / model not found | `OPENAI_MODEL` ≠ served model id |
 | 401 from inference | Missing or wrong `OPENAI_API_KEY` |
 | Double daily Monitor runs | CronJobs **and** `PIA_MONITOR_SCHEDULER=true` |
 | Permission denied writing `data/` | PVC permissions / SCC vs uid 1000 |
 | Route works externally but Jobs fail | Jobs need in-cluster URL, not public Route blocked from pod egress |
-| Bot flapping / duplicate messages | `pia-bot` replicas &gt; 1 |
+| Bot flapping / duplicate messages | `pia-web` replicas &gt; 1, or a `pia bot` running elsewhere with the same token |
 
 ## Optional: co-located vLLM instead of RHOAI
 

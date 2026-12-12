@@ -31,7 +31,7 @@ flowchart TB
 
 ```
 deploy/k8s/
-  base/                 # namespace, PVCs, pia-web, pia-bot, CronJobs, watchlists ConfigMap
+  base/                 # namespace, PVCs, pia-web (incl. Telegram bot), CronJobs, watchlists ConfigMap
   overlays/
     stub/               # OpenAI-compatible stub as Service vllm (kind / no GPU)
     gpu/                # real vLLM Deployment (NVIDIA)
@@ -46,8 +46,7 @@ deploy/k8s/
 | `namespace.yaml` | `pia` namespace |
 | `pvc-data.yaml` | Shared `data/` + logs PVCs (also holds `watchlists_override.json` from Web Settings) |
 | `configmap-watchlists.yaml` | `stock.yaml` / `etf.yaml` / `etc.yaml` (defaults; typically read-only mount) |
-| `deployment-pia-web.yaml` | Web UI + ConfigMap `pia-config` (includes `PIA_MONITOR_SCHEDULER=false`) |
-| `deployment-pia-bot.yaml` | Telegram bot, **replicas: 1** |
+| `deployment-pia-web.yaml` | Web UI and Telegram bot (`pia web`), **replicas: 1**, + ConfigMap `pia-config` (includes `PIA_MONITOR_SCHEDULER=false`) |
 | `cronjob-pia-run.yaml` | `pre_market` / `midday` / `end_of_day` + suspended `manual` |
 | `secret.example.yaml` | Template only — do not commit real secrets |
 | `kustomization.yaml` | Assembles base (secrets applied separately) |
@@ -65,8 +64,7 @@ Service DNS **`vllm:8000`** is stable across stub and GPU overlays:
 ```bash
 PIA_LLM_PROVIDER=vllm
 OPENAI_BASE_URL=http://vllm:8000/v1
-LLM_BASE_URL=http://vllm:8000/v1          # alias
-OPENAI_MODEL=<model-id>                   # or VLLM_MODEL=
+OPENAI_MODEL=<model-id>
 OPENAI_API_KEY=not-needed                 # or real key if required
 PIA_MONITOR_SCHEDULER=false
 ```
@@ -141,7 +139,7 @@ Checklist:
 - [ ] Monitor Job succeeds; `state.json` updated
 - [ ] Advisor ask returns real model text
 - [ ] PIA pods request **no** `nvidia.com/gpu`
-- [ ] `pia-bot` remains `replicas: 1`
+- [ ] `pia-web` remains `replicas: 1` (it runs the Telegram poller)
 - [ ] No OOM under one Monitor + one Advisor call
 - [ ] Optional: `PIA_LLM_ADVISOR_PROVIDER=anthropic` with Monitor still on vLLM
 
@@ -158,10 +156,10 @@ No vLLM pod; CronJobs and Deployments still share the data PVC.
 
 | CronJob | Schedule (cluster TZ — set explicitly if needed) | Command |
 |---------|--------------------------------------------------|---------|
-| `pia-run-pre-market` | `0 8 * * *` | `pia-run --run-type pre_market` |
-| `pia-run-midday` | `0 13 * * *` | `pia-run --run-type midday` |
-| `pia-run-end-of-day` | `30 17 * * *` | `pia-run --run-type end_of_day` |
-| `pia-run-manual` | suspended | `pia-run --run-type manual` |
+| `pia-run-pre-market` | `0 8 * * *` | `pia monitor --run-type pre_market` |
+| `pia-run-midday` | `0 13 * * *` | `pia monitor --run-type midday` |
+| `pia-run-end-of-day` | `30 17 * * *` | `pia monitor --run-type end_of_day` |
+| `pia-run-manual` | suspended | `pia monitor --run-type manual` |
 
 Trigger ad-hoc:
 
@@ -172,13 +170,13 @@ kubectl -n pia create job --from=cronjob/pia-run-manual "pia-run-manual-$(date +
 ## Ingress, auth, bot scaling
 
 - Default Service type is ClusterIP. For Ingress: terminate TLS at the edge and set `PIA_WEB_TOKEN`.
-- `pia-bot` **must** stay at `replicas: 1` with Telegram long polling. Migrate to webhooks before scaling.
+- `pia-web` **must** stay at `replicas: 1` while it runs the Telegram long-polling bot. Migrate to webhooks before scaling.
 - Prefer OpenShift Routes documented in [openshift.md](openshift.md) when on OpenShift.
 
 ## Energy / uptime
 
 - GPU vLLM nodes are costly when idle — scale to zero or use cloud-only / RHOAI shared serving when appropriate.
-- CronJobs cover Monitor; keep `pia-web` / `pia-bot` as long-running Deployments.
+- CronJobs cover Monitor; keep `pia-web` as the long-running Deployment.
 
 ## Troubleshooting
 
@@ -187,7 +185,7 @@ kubectl -n pia create job --from=cronjob/pia-run-manual "pia-run-manual-$(date +
 | CronJob + unexpected second daily runs | `PIA_MONITOR_SCHEDULER` still `true` on a Deployment |
 | Cannot resolve `vllm` | Wrong overlay / Service not ready |
 | Empty watchlist in pod | ConfigMap mount path or empty YAML |
-| Bot duplicate replies | Scaled `pia-bot` above 1 replica |
+| Bot duplicate replies | Scaled `pia-web` above 1 replica |
 
 ## Related
 

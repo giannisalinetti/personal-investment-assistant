@@ -6,12 +6,12 @@
 #   podman build -t localhost/pia:local -f docker/Dockerfile .
 #   podman build -t localhost/pia-llm-stub:local -f docker/llm-stub/Dockerfile docker/llm-stub
 #   podman-compose -f docker/compose.yml -f docker/compose.stub.yml --profile stub up -d
-#   podman-compose -f docker/compose.yml -f docker/compose.stub.yml --profile stub run --rm pia-run --run-type manual
+#   podman-compose -f docker/compose.yml -f docker/compose.stub.yml --profile stub run --rm pia-run pia monitor --run-type manual
 #
 # GPU host (NVIDIA + vLLM):
 #   podman-compose -f docker/compose.yml -f docker/compose.gpu.yml --profile gpu up -d
 #
-# Telegram bot is started by default (needs TELEGRAM_* in .env).
+# pia-web also runs the Telegram bot when TELEGRAM_* are set in .env (PIA_TELEGRAM_ENABLED).
 # pia-run runs once on `up` (manual Monitor); scheduled Monitor stays in pia-web.
 #
 # Host Ollama (default Compose path):
@@ -48,7 +48,7 @@ services:
   # (podman-compose does not support Compose Spec `required: false`).
   pia-web:
     <<: *pia-common
-    command: ["pia-web"]
+    command: ["pia", "web"]
     ports:
       - "8765:8765"
     restart: unless-stopped
@@ -56,17 +56,8 @@ services:
   # One-shot Monitor on stack start (exits when done). Cron stays in pia-web.
   pia-run:
     <<: *pia-common
-    command: ["pia-run", "--run-type", "manual"]
+    command: ["pia", "monitor", "--run-type", "manual"]
     restart: "no"
-
-  pia-bot:
-    <<: *pia-common
-    command: ["pia-bot"]
-    restart: unless-stopped
-    environment:
-      <<: *pia-env
-      # Avoid duplicate APScheduler when pia-web is also running
-      PIA_MONITOR_SCHEDULER: "false"
 
   # OpenAI-compatible stub — network alias `vllm` so OPENAI_BASE_URL=http://vllm:8000/v1 works
   llm-stub:

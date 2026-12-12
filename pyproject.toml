@@ -9,6 +9,7 @@ dependencies = [
     "feedparser>=6.0.12",
     "httpx>=0.28.1",
     "jinja2>=3.1.6",
+    "langchain>=1.0",
     "langchain-anthropic>=1.4.8",
     "langchain-core>=1.4.0",
     "langchain-ollama>=1.1.0",
@@ -22,7 +23,6 @@ dependencies = [
     "opentelemetry-sdk>=1.44.0",
     "pandas>=2.3.3",
     "pandas-market-calendars>=5.4.0",
-    "pandas-ta>=0.4.71b0",
     "pydantic-settings>=2.14.1",
     "python-telegram-bot>=22.7",
     "pyyaml>=6.0.3",
@@ -39,12 +39,7 @@ build-backend = "hatchling.build"
 packages = ["src/pia"]
 
 [project.scripts]
-pia-graph = "pia.run_once:graph_main"
-pia-run = "pia.run_once:main"
-pia-console = "pia.console:main"
-pia-advisor = "pia.run_advisor:main"
-pia-bot = "pia.main:main"
-pia-web = "pia.web.app:main"
+pia = "pia.cli:main"
 
 [dependency-groups]
 dev = [
@@ -78,7 +73,6 @@ known-first-party = ["pia"]
 testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-filterwarnings = ["ignore::DeprecationWarning:pandas_ta.*"]
 
 [tool.mypy]
 python_version = "3.12"
@@ -88,11 +82,3 @@ ignore_missing_imports = true
 check_untyped_defs = true
 warn_unused_ignores = true
 
-# Legacy modules slated for removal/rewrite in the v2 plan (Advisor/Monitor graphs,
-# single CLI, init_chat_model, pandas-ta removal). Drop entries as they are replaced.
-[[tool.mypy.overrides]]
-module = [
-    "pia.llm",
-    "pia.tools.indicators",
-]
-ignore_errors = true

@@ -14,18 +14,40 @@ def _frame(n: int = 300, seed: int = 7, drift: float = 0.0005) -> pd.DataFrame:
     return pd.DataFrame({"open": close, "high": high, "low": low, "close": close}, index=index)
 
 
-def test_matches_pandas_ta_on_latest_values():
-    ta = pytest.importorskip("pandas_ta")
+# Reference values from pandas-ta 0.4.71b0 on _frame() (the library PIA used before Phase 5).
+PANDAS_TA = {
+    "rsi": 61.024887,
+    "ema50": 62.799427,
+    "ema20": 62.743409,
+    "macd": 0.768769,
+    "signal": 0.462177,
+    "atr": 0.96567,
+}
+
+
+def test_matches_pandas_ta_reference_values():
     frame = _frame()
     close = frame["close"]
-    assert tech.rsi(close).iloc[-1] == pytest.approx(ta.rsi(close, length=14).iloc[-1], rel=1e-2)
-    assert tech.ema(close, 50).iloc[-1] == pytest.approx(ta.ema(close, length=50).iloc[-1], rel=1e-3)
+    assert tech.rsi(close).iloc[-1] == pytest.approx(PANDAS_TA["rsi"], rel=1e-2)
+    assert tech.ema(close, 50).iloc[-1] == pytest.approx(PANDAS_TA["ema50"], rel=1e-3)
+    assert tech.ema(close, 20).iloc[-1] == pytest.approx(PANDAS_TA["ema20"], rel=1e-3)
     line, signal = tech.macd(close)
-    ref = ta.macd(close, fast=12, slow=26, signal=9)
-    assert line.iloc[-1] == pytest.approx(ref["MACD_12_26_9"].iloc[-1], rel=1e-2, abs=1e-3)
-    assert signal.iloc[-1] == pytest.approx(ref["MACDs_12_26_9"].iloc[-1], rel=1e-2, abs=1e-3)
-    ref_atr = ta.atr(frame["high"], frame["low"], close, length=14)
-    assert tech.atr(frame).iloc[-1] == pytest.approx(ref_atr.iloc[-1], rel=2e-2)
+    assert line.iloc[-1] == pytest.approx(PANDAS_TA["macd"], rel=1e-2, abs=1e-3)
+    assert signal.iloc[-1] == pytest.approx(PANDAS_TA["signal"], rel=1e-2, abs=1e-3)
+    assert tech.atr(frame).iloc[-1] == pytest.approx(PANDAS_TA["atr"], rel=2e-2)
+
+
+def test_scan_metrics_match_pandas_ta_reference_values():
+    from pia.advisor_scan import metric_value
+
+    frame = _frame()
+    assert metric_value("rsi_14", frame) == pytest.approx(PANDAS_TA["rsi"], rel=1e-2)
+    assert metric_value("macd_hist", frame) == pytest.approx(
+        PANDAS_TA["macd"] - PANDAS_TA["signal"], rel=2e-2
+    )
+    spread = (PANDAS_TA["ema20"] - PANDAS_TA["ema50"]) / PANDAS_TA["ema50"] * 100
+    assert metric_value("ema_spread_pct", frame) == pytest.approx(spread, rel=2e-2, abs=1e-3)
+    assert metric_value("rsi_14", _frame(n=5)) is None
 
 
 def test_rsi_bounds_for_monotonic_series():

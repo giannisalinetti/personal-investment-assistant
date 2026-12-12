@@ -217,6 +217,9 @@ def test_pick_move_day():
 # ---------------------------------------------------------------- guard
 def test_finalize_collapses_blank_runs_and_caps_length():
     assert advisor.finalize("Card one\n\n\n\nCard two\n") == "Card one\n\nCard two"
+    assert advisor.finalize("Answer.\n\nNot financial advice.") == "Answer."
+    assert advisor.finalize("*This is not investment advice.*\nMore") == "More"
+    assert "not financial advice to me" in advisor.finalize("He said it was not financial advice to me.")
     assert len(advisor.finalize("x" * 10_000, max_chars=100)) < 130
 
 

@@ -157,21 +157,13 @@ def clear_class_override(asset_class: AssetClass | None = None) -> None:
 
 def load_yaml_defaults(directory: Path | None = None) -> list[WatchlistEntry]:
     """Load watchlists from YAML only (no overlay)."""
-    from pia.config import (
-        ASSET_CLASS_FILES,
-        DEFAULT_WATCHLIST_PATH,
-        WATCHLISTS_DIR,
-        _load_legacy_watchlist,
-        _parse_class_file,
-    )
+    from pia.config import ASSET_CLASS_FILES, WATCHLISTS_DIR, _parse_class_file
 
     watchlists_dir = directory or WATCHLISTS_DIR
     entries: list[WatchlistEntry] = []
     if watchlists_dir.is_dir():
         for asset_class, filename in ASSET_CLASS_FILES.items():
             entries.extend(_parse_class_file(watchlists_dir / filename, asset_class))
-    if not entries and DEFAULT_WATCHLIST_PATH.exists():
-        entries = _load_legacy_watchlist(DEFAULT_WATCHLIST_PATH)
     return entries
 
 

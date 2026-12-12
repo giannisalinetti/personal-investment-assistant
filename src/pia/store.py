@@ -1,6 +1,6 @@
 """SQLite store (data/pia.db): last action per ticker, Monitor run log, move explanations.
 
-stdlib sqlite3 in WAL mode so pia-web, pia-bot and one-shot pia-run can share
+stdlib sqlite3 in WAL mode so pia web, pia bot and one-shot pia monitor runs can share
 the data volume safely. Calls are short and local, so they run inline.
 """
 

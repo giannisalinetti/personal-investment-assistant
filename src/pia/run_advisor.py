@@ -1,21 +1,17 @@
-"""Advisor CLI: interactive REPL, or one question with --ask / --brief."""
+"""``pia ask``: Advisor in the terminal: REPL, one question, or the brief (thread ``cli``)."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
-import sys
 from typing import Any
 
 from rich.console import Console
 from rich.live import Live
 from rich.text import Text
 
-from pia.cli import command_parser
 from pia.graphs.advisor import astream_answer, clear, open_advisor
-from pia.logging_config import configure_logging
 
-configure_logging()
 logger = logging.getLogger(__name__)
 console = Console()
 
@@ -23,28 +19,6 @@ CLI_THREAD_ID = "cli"
 _REPL_QUIT = frozenset({"/quit", "/exit", "/q"})
 _REPL_CLEAR = "/clear"
 _REPL_BRIEF = "/brief"
-
-
-def _parse_args():
-    parser = command_parser(
-        "pia-advisor",
-        "Advisor: ask about your watchlist from the terminal (conversation kept in data/pia.db).",
-        epilog=(
-            "REPL commands:\n"
-            "  /brief   Action digest from the latest Monitor run\n"
-            "  /clear   Reset the conversation\n"
-            "  /quit    Exit (also: /exit, /q)\n\n"
-            "Or type any free-form investment question.\n\n"
-            "Examples:\n"
-            "  uv run pia-advisor\n"
-            '  uv run pia-advisor --ask "Should I buy ASML?"\n'
-            "  uv run pia-advisor --brief"
-        ),
-    )
-    group = parser.add_mutually_exclusive_group()
-    group.add_argument("--ask", metavar="QUESTION", help="answer one question and exit")
-    group.add_argument("--brief", action="store_true", help="print the brief and exit")
-    return parser.parse_args()
 
 
 async def _answer(graph: Any, *, mode: str, question: str) -> str:
@@ -94,24 +68,19 @@ async def _repl(graph: Any) -> None:
             await _answer(graph, mode="ask", question=user_input)
 
 
-async def _run(args) -> None:
+async def _run(question: str | None, brief: bool) -> None:
     async with open_advisor() as graph:
-        if args.brief:
+        if brief:
             await _answer(graph, mode="brief", question="")
-        elif args.ask:
-            await _answer(graph, mode="ask", question=args.ask.strip())
+        elif question:
+            await _answer(graph, mode="ask", question=question.strip())
         else:
             await _repl(graph)
 
 
-def main() -> None:
-    args = _parse_args()
+def run(question: str | None = None, *, brief: bool = False) -> None:
+    """``pia ask``: one question, the brief, or (no question) the interactive REPL."""
     try:
-        asyncio.run(_run(args))
+        asyncio.run(_run(question, brief))
     except KeyboardInterrupt:
         console.print()
-    sys.exit(0)
-
-
-if __name__ == "__main__":
-    main()

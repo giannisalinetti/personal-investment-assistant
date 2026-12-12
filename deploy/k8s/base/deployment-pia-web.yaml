@@ -7,15 +7,15 @@ metadata:
 data:
   PIA_LLM_PROVIDER: "vllm"
   OPENAI_BASE_URL: "http://vllm:8000/v1"
-  LLM_BASE_URL: "http://vllm:8000/v1"
   OPENAI_MODEL: "pia-stub"
-  VLLM_MODEL: "pia-stub"
   PIA_WEB_HOST: "0.0.0.0"
   PIA_WEB_PORT: "8765"
   LOG_TO_CONSOLE: "true"
   TIMEZONE: "Europe/Rome"
   # CronJobs own the schedule — do not also run APScheduler in Deployments
   PIA_MONITOR_SCHEDULER: "false"
+  # pia web also runs the Telegram bot when TELEGRAM_* are in pia-secrets
+  PIA_TELEGRAM_ENABLED: "true"
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -25,7 +25,10 @@ metadata:
   labels:
     app: pia-web
 spec:
+  # Telegram long polling runs in this pod: never scale above 1 without a webhook migration
   replicas: 1
+  strategy:
+    type: Recreate  # no second poller during a rollout
   selector:
     matchLabels:
       app: pia-web
@@ -38,7 +41,7 @@ spec:
         - name: pia-web
           image: pia:local
           imagePullPolicy: IfNotPresent
-          command: ["pia-web"]
+          command: ["pia", "web"]
           ports:
             - containerPort: 8765
               name: http

@@ -38,7 +38,7 @@ Dashboard: http://127.0.0.1:8765
 | `make up` / `./docker/up.sh` | Build + start default stack (host Ollama) |
 | `make build` | Build `localhost/pia:local` only |
 | `make down` | Stop Compose stack |
-| `make logs` | Follow `pia-web` / `pia-bot` logs |
+| `make logs` | Follow `pia-web` logs (web UI, scheduler, Telegram bot) |
 | `make stub` | Stub profile (no GPU / no Ollama) |
 | `make gpu` | GPU vLLM profile |
 | `make help` | List commands |
@@ -66,14 +66,14 @@ podman build -t localhost/pia-llm-stub:local -f docker/llm-stub/Dockerfile docke
 podman-compose -f docker/compose.yml -f docker/compose.stub.yml --profile stub up -d
 
 curl -s http://127.0.0.1:8765/api/health
-podman-compose -f docker/compose.yml -f docker/compose.stub.yml --profile stub run --rm pia-run --run-type manual
+podman-compose -f docker/compose.yml -f docker/compose.stub.yml --profile stub run --rm pia-run pia monitor --run-type manual
 ```
 
 ## Profiles (summary)
 
 | Profile / override | Purpose |
 |--------------------|---------|
-| (default) | `pia-web` + `pia-bot` + one-shot `pia-run` — **host Ollama** or cloud via `.env` |
+| (default) | `pia-web` (incl. Telegram bot) + one-shot `pia-run` — **host Ollama** or cloud via `.env` |
 | `--profile stub` + `compose.stub.yml` | OpenAI-compatible stub |
 | `--profile gpu` + `compose.gpu.yml` | Real vLLM on NVIDIA |
 | `--profile schedule` + `compose.schedule.yml` | Ofelia (set `PIA_MONITOR_SCHEDULER=false`) |

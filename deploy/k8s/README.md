@@ -8,7 +8,7 @@ OpenShift + OpenShift AI: [docs/openshift.md](../../docs/openshift.md). Architec
 
 ```
 deploy/k8s/
-  base/                 # namespace, PVCs, pia-web, pia-bot, CronJobs, watchlists ConfigMap
+  base/                 # namespace, PVCs, pia-web (incl. Telegram bot), CronJobs, watchlists ConfigMap
   overlays/
     stub/               # OpenAI-compatible stub as Service vllm (kind / no GPU)
     gpu/                # real vLLM Deployment (NVIDIA)

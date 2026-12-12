@@ -76,3 +76,12 @@ class FakeAdvisorModel(BaseChatModel):
 @pytest.fixture
 def fake_llm() -> FakeAdvisorModel:
     return FakeAdvisorModel()
+
+
+@pytest.fixture(autouse=True)
+def _no_real_telegram(monkeypatch):
+    """Tests never reach the real bot from .env (no polling, no messages)."""
+    from pia.config import settings
+
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", "")
+    monkeypatch.setattr(settings, "TELEGRAM_CHAT_ID", "")

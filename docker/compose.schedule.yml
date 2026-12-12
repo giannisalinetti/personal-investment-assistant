@@ -5,8 +5,5 @@ services:
   pia-web:
     environment:
       PIA_MONITOR_SCHEDULER: "false"
-  pia-bot:
-    environment:
-      PIA_MONITOR_SCHEDULER: "false"
   ofelia:
     profiles: ["schedule"]
