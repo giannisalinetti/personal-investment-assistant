@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field
 
 from pia import store
 from pia.config import WatchlistEntry
-from pia.llm import get_llm
+from pia.llm import get_llm, structured
 from pia.tools.news_fetcher import dated_google_news_feed, fetch_feed, short_company_name
 from pia.tools.yfinance_tool import cached_history
 
@@ -231,7 +231,7 @@ async def explain_node(state: MoveState) -> dict:
     if not ranked:
         return {"driver": None, "driver_status": "none", "cited": []}
     try:
-        llm = get_llm(temperature=0.0).with_structured_output(MoveExplanation)
+        llm = structured(get_llm(temperature=0.0), MoveExplanation)
         result = await llm.ainvoke(_prompt(state))
     except Exception as exc:
         logger.warning("Move explanation failed for %s: %s", state["entry"].ticker, exc)

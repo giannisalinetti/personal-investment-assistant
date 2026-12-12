@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from pydantic import BaseModel, Field
 
 from pia.config import AssetClass, WatchlistEntry, settings
-from pia.llm import get_llm
+from pia.llm import get_llm, structured
 from pia.models import NewsView
 from pia.skills import format_monitor_skills_block, select_monitor_skills
 from pia.tools.news_fetcher import (
@@ -96,7 +96,7 @@ async def score_news(
     numbered: list[dict] = [article for items in headlines.values() for article in items]
     classes = {e.asset_class for e in entries if e.ticker in headlines}
     try:
-        llm = get_llm(temperature=0.0).with_structured_output(NewsScores)
+        llm = structured(get_llm(temperature=0.0), NewsScores)
         result = await llm.ainvoke(_prompt(headlines, classes))
     except Exception as exc:
         message = f"News scoring failed ({exc})"
