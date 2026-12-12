@@ -459,6 +459,7 @@ h2 { font-size: 1.2rem; margin-top: 1.75rem; margin-bottom: 0.65rem; }
 
 .chat-user .body { border-left: 3px solid var(--accent); padding-left: 0.75rem; }
 .chat-assistant .body { border-left: 3px solid var(--muted); padding-left: 0.75rem; }
+.chat-assistant.streaming .body { border-left-style: dashed; }
 
 .prose { font-size: 0.98rem; line-height: 1.65; }
 .prose :first-child { margin-top: 0; }
@@ -726,13 +727,6 @@ h2 { font-size: 1.2rem; margin-top: 1.75rem; margin-bottom: 0.65rem; }
   .wl-row {
     grid-template-columns: 1fr;
   }
-}
-
-.site-footer {
-  text-align: center;
-  padding: 1.25rem;
-  color: var(--muted);
-  font-size: 0.85rem;
 }
 
 .refresh-note { margin-top: 1rem; font-size: 0.85rem; }

@@ -129,14 +129,16 @@ Each instrument gets one explicit call, **BUY / HOLD / TRIM / SELL**. TRIM and S
 PIA · Fri 11 Dec · 17:30 · 2 actions
 
 🟢 BUY
-MSFT    $440 → $637 (+45%)  conf Med
-        target +45% · 55/58 analysts Buy
-VWCE.DE €165  conf Med
-        pullback in uptrend (-5%)
+**MSFT** $440 → $637 (+45%) · conf Med
+  Comments: target +45% · 55/58 analysts Buy
+**VWCE.DE** €165 · conf Med
+  Comments: pullback in uptrend (-5%)
 
-⚪ HOLD  AAPL IBM NVDA SPY SLV
-
-Not financial advice.
+⚪ HOLD
+**AAPL** $278 · conf Med
+  Comments: mixed signals · trend ↑
+**NVDA** $181 · conf Low
+  Comments: news risk: export curbs
 ```
 
 - **08:00 / 13:00:** sends only when a ticker's action changes, for example "TSLA TRIM (was HOLD)".

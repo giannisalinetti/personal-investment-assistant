@@ -259,7 +259,8 @@ def build_graph() -> Any:
     graph.add_edge(["news", "market"], "rank")
     graph.add_edge("rank", "explain")
     graph.add_edge("explain", END)
-    return graph.compile()
+    # Never inherit a caller's checkpointer (e.g. when run inside the Advisor graph).
+    return graph.compile(checkpointer=False)
 
 
 _graph = build_graph()

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from datetime import UTC, date, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from urllib.parse import quote
@@ -15,9 +16,9 @@ logger = logging.getLogger(__name__)
 NEWS_WINDOW_HOURS = 24
 
 
-def watchlist_google_news_feed(tickers: list[str]) -> str:
-    """Build a Google News RSS URL covering watchlist ticker symbols."""
-    query = quote(" OR ".join(tickers))
+def watchlist_google_news_feed(terms: list[str]) -> str:
+    """Build a Google News RSS URL matching any of the terms (symbols, company names)."""
+    query = quote(" OR ".join(f'"{t}"' if " " in t else t for t in terms))
     return f"https://news.google.com/rss/search?q={query}&hl=en-US&gl=US&ceid=US:en"
 
 
@@ -148,19 +149,34 @@ async def fetch_ticker_headlines(
         return [], [message]
 
 
+def _whole_word(term: str, *, ignore_case: bool) -> re.Pattern[str]:
+    return re.compile(rf"(?<![\w.]){re.escape(term)}(?![\w])", re.IGNORECASE if ignore_case else 0)
+
+
 def filter_relevant_articles(
     articles: list[dict],
     *,
     ticker: str,
     company_name: str,
 ) -> list[dict]:
-    """Keep articles mentioning the ticker symbol or company name."""
-    ticker_upper = ticker.upper()
-    name_lower = company_name.lower()
+    """Keep articles naming the ticker symbol or the company as a whole word.
+
+    The symbol must appear in capitals ('ANT', '$ANT', 'NASDAQ:ANT', or 'VWCE' for VWCE.DE),
+    so short tickers do not match ordinary words ('fire ants', 'music', 'giant').
+    The short company name ('Microsoft' for 'Microsoft Corp') matches in any case.
+    """
+    symbol = ticker.strip().upper()
+    patterns = [_whole_word(symbol, ignore_case=False)]
+    base = symbol.split(".")[0]
+    if base != symbol and len(base) >= 3:
+        patterns.append(_whole_word(base, ignore_case=False))
+    name = short_company_name(company_name)
+    if name and name.upper() != symbol:
+        patterns.append(_whole_word(name, ignore_case=True))
     relevant: list[dict] = []
     for article in articles:
-        haystack = f"{article.get('title', '')} {article.get('summary', '')}".upper()
-        if ticker_upper in haystack or name_lower in haystack.lower():
+        haystack = f"{article.get('title', '')} {article.get('summary', '')}"
+        if any(p.search(haystack) for p in patterns):
             relevant.append(article)
     return relevant
 

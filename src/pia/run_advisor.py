@@ -1,61 +1,76 @@
-"""Interactive advisor CLI — reasoning over data/state.json."""
+"""Advisor CLI: interactive REPL, or one question with --ask / --brief."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
 import sys
+from typing import Any
 
 from rich.console import Console
+from rich.live import Live
+from rich.text import Text
 
-from pia.advisor_history import append_exchange, clear_history, load_turns
-from pia.advisor_scan import scan_status_message
 from pia.cli import command_parser
-from pia.config import load_watchlist
+from pia.graphs.advisor import astream_answer, clear, open_advisor
 from pia.logging_config import configure_logging
-from pia.nodes.advisor import advisor_respond, resolve_advisor_targets
-from pia.render import DISCLAIMER
-from pia.state_persistence import load_state
 
 configure_logging()
 logger = logging.getLogger(__name__)
 console = Console()
 
+CLI_THREAD_ID = "cli"
 _REPL_QUIT = frozenset({"/quit", "/exit", "/q"})
 _REPL_CLEAR = "/clear"
 _REPL_BRIEF = "/brief"
 
 
-def _parse_args() -> None:
+def _parse_args():
     parser = command_parser(
         "pia-advisor",
-        "Interactive Advisor REPL — reasoning over state.json with persisted history.",
+        "Advisor: ask about your watchlist from the terminal (conversation kept in data/pia.db).",
         epilog=(
             "REPL commands:\n"
-            "  /brief   Daily narrative brief\n"
-            "  /clear   Reset persisted conversation history\n"
+            "  /brief   Action digest from the latest Monitor run\n"
+            "  /clear   Reset the conversation\n"
             "  /quit    Exit (also: /exit, /q)\n\n"
             "Or type any free-form investment question.\n\n"
-            "Example:\n"
-            "  uv run pia-advisor"
+            "Examples:\n"
+            "  uv run pia-advisor\n"
+            '  uv run pia-advisor --ask "Should I buy ASML?"\n'
+            "  uv run pia-advisor --brief"
         ),
     )
-    parser.parse_args()
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--ask", metavar="QUESTION", help="answer one question and exit")
+    group.add_argument("--brief", action="store_true", help="print the brief and exit")
+    return parser.parse_args()
 
 
-async def _repl() -> None:
-    watchlist = load_watchlist()
-    history = load_turns()
+async def _answer(graph: Any, *, mode: str, question: str) -> str:
+    """Stream status and agent tokens into a live view, then show the final answer."""
+    answer = ""
+    draft = ""
+    with Live(Text("…", style="dim"), console=console, refresh_per_second=12, transient=True) as live:
+        async for kind, text in astream_answer(graph, thread_id=CLI_THREAD_ID, mode=mode, question=question):
+            if kind == "status":
+                draft = ""
+                live.update(Text(text, style="dim"))
+            elif kind == "token":
+                draft += text
+                live.update(Text(draft))
+            elif kind == "done":
+                answer = text
+    console.print(answer)
+    console.print()
+    return answer
 
+
+async def _repl(graph: Any) -> None:
     console.print("[bold]Personal Investment Assistant — Advisor[/bold]")
-    console.print(DISCLAIMER)
     console.print()
     console.print(
-        "Commands: [cyan]/brief[/cyan]  [cyan]/clear[/cyan]  [cyan]/quit[/cyan]  or type a question"
-    )
-    console.print(
-        "[dim]Uses data/state.json, persisted history, live quotes, and fresh RSS headlines. "
-        "Reasoning ON — expect 30s–3min.[/dim]\n"
+        "Commands: [cyan]/brief[/cyan]  [cyan]/clear[/cyan]  [cyan]/quit[/cyan]  or type a question\n"
     )
 
     while True:
@@ -64,58 +79,35 @@ async def _repl() -> None:
         except (EOFError, KeyboardInterrupt):
             console.print()
             break
-
         if not user_input:
             continue
         normalized = user_input.lower()
         if normalized in _REPL_QUIT:
             break
         if normalized == _REPL_CLEAR:
-            clear_history()
-            history = []
-            console.print("[dim]Conversation history cleared.[/dim]\n")
+            await clear(graph, CLI_THREAD_ID)
+            console.print("[dim]Conversation cleared.[/dim]\n")
             continue
         if normalized == _REPL_BRIEF:
-            mode = "brief"
-            question = ""
+            await _answer(graph, mode="brief", question="")
         else:
-            mode = "ask"
-            question = user_input
+            await _answer(graph, mode="ask", question=user_input)
 
-        state = load_state()
-        targets, on_demand, scan = await resolve_advisor_targets(
-            question=question,
-            watchlist=watchlist,
-            mode=mode,
-        )
-        if scan_message := scan_status_message(scan):
-            console.print(f"[dim]{scan_message.capitalize()}…[/dim]")
-        elif on_demand and on_demand.get("tickers"):
-            tickers = ", ".join(on_demand["tickers"])
-            console.print(f"[dim]Running on-demand analysis for {tickers}…[/dim]")
-        elif targets:
-            tickers = ", ".join(entry.ticker for entry in targets)
-            console.print(f"[dim]Fetching fresh headlines for {tickers}…[/dim]")
+
+async def _run(args) -> None:
+    async with open_advisor() as graph:
+        if args.brief:
+            await _answer(graph, mode="brief", question="")
+        elif args.ask:
+            await _answer(graph, mode="ask", question=args.ask.strip())
         else:
-            console.print("[dim]Thinking…[/dim]")
-        answer = await advisor_respond(
-            question=question,
-            state=state,
-            watchlist=watchlist,
-            history=history,
-            mode=mode,
-            resolved=(targets, on_demand, scan),
-        )
-        history = append_exchange(user=user_input, assistant=answer)
-        console.print()
-        console.print(answer)
-        console.print()
+            await _repl(graph)
 
 
 def main() -> None:
-    _parse_args()
+    args = _parse_args()
     try:
-        asyncio.run(_repl())
+        asyncio.run(_run(args))
     except KeyboardInterrupt:
         console.print()
     sys.exit(0)

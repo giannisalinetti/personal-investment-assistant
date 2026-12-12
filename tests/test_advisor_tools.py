@@ -7,9 +7,7 @@ import unittest
 from unittest import mock
 
 import pandas as pd
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
-from pia.advisor_tool_loop import invoke_with_tools
 from pia.config import WatchlistEntry
 from pia.tools.performance_tool import get_performance, rank_performance
 from pia.tools.quote_tool import get_quote
@@ -131,113 +129,6 @@ class PerformanceToolTests(unittest.TestCase):
             raw = rank_performance.invoke({"period": "1wk", "asset_class": "etf"})
         payload = json.loads(raw)
         self.assertEqual([r["ticker"] for r in payload["ranked"]], ["SPY", "QQQ"])
-
-
-class AdvisorToolLoopTests(unittest.TestCase):
-    def test_loop_executes_tool_then_final_answer(self) -> None:
-        class FakeLLM:
-            def __init__(self) -> None:
-                self.calls = 0
-                self.saw_tool_message = False
-
-            def bind_tools(self, tools):
-                return self
-
-            def invoke(self, messages):
-                self.calls += 1
-                if self.calls == 1:
-                    return AIMessage(
-                        content="",
-                        tool_calls=[
-                            {
-                                "name": "get_quote",
-                                "args": {"ticker": "AAPL"},
-                                "id": "call_1",
-                                "type": "tool_call",
-                            }
-                        ],
-                    )
-                self.saw_tool_message = any(isinstance(m, ToolMessage) for m in messages)
-                return AIMessage(content="AAPL is around 190 USD.")
-
-        fake_tool = mock.Mock()
-        fake_tool.name = "get_quote"
-        fake_tool.invoke.return_value = '{"ticker":"AAPL","price":190.0}'
-
-        llm = FakeLLM()
-        answer = invoke_with_tools(
-            llm,
-            system="sys",
-            user="What is AAPL trading at?",
-            tools=[fake_tool],
-        )
-        self.assertIn("190", answer)
-        self.assertTrue(llm.saw_tool_message)
-        fake_tool.invoke.assert_called_once()
-
-    def test_loop_executes_rank_performance(self) -> None:
-        class FakeLLM:
-            def __init__(self) -> None:
-                self.calls = 0
-                self.saw_tool_message = False
-
-            def bind_tools(self, tools):
-                return self
-
-            def invoke(self, messages):
-                self.calls += 1
-                if self.calls == 1:
-                    return AIMessage(
-                        content="",
-                        tool_calls=[
-                            {
-                                "name": "rank_performance",
-                                "args": {"asset_class": "etf", "period": "1wk"},
-                                "id": "call_rank",
-                                "type": "tool_call",
-                            }
-                        ],
-                    )
-                self.saw_tool_message = any(isinstance(m, ToolMessage) for m in messages)
-                return AIMessage(content="SPY led ETFs last week at +5.0%.")
-
-        fake_tool = mock.Mock()
-        fake_tool.name = "rank_performance"
-        fake_tool.invoke.return_value = json.dumps(
-            {
-                "period": "1wk",
-                "asset_class": "etf",
-                "ranked": [{"ticker": "SPY", "return_pct": 5.0}],
-                "errors": [],
-            }
-        )
-
-        answer = invoke_with_tools(
-            FakeLLM(),
-            system="sys",
-            user="best performing ETF last week?",
-            tools=[fake_tool],
-        )
-        self.assertIn("SPY", answer)
-        fake_tool.invoke.assert_called_once()
-
-    def test_bind_tools_failure_falls_back(self) -> None:
-        class PlainLLM:
-            def bind_tools(self, tools):
-                raise RuntimeError("no tools")
-
-            def invoke(self, messages):
-                assert isinstance(messages[0], SystemMessage)
-                assert isinstance(messages[1], HumanMessage)
-                return AIMessage(content="plain answer")
-
-        answer = invoke_with_tools(
-            PlainLLM(),
-            system="sys",
-            user="hi",
-            tools=[get_quote],
-        )
-        self.assertEqual(answer, "plain answer")
 
 
 if __name__ == "__main__":

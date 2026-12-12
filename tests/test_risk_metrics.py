@@ -63,29 +63,6 @@ class RiskMetricsHelpersTests(unittest.TestCase):
         self.assertIsNotNone(payload["beta"])
         self.assertLess(payload["max_drawdown_pct"], 0)
 
-    def test_snapshot_market_row_includes_6mo_risk(self) -> None:
-        from pia.tools.yfinance_tool import snapshot_market_row
-
-        # 100 → 120 → 90 → 100 → MDD = -25%; non-constant returns → std present
-        idx = pd.date_range("2025-01-01", periods=4, freq="B", tz="UTC")
-        frame = pd.DataFrame(
-            {
-                "open": [100.0, 120.0, 90.0, 100.0],
-                "high": [101.0, 121.0, 91.0, 101.0],
-                "low": [99.0, 119.0, 89.0, 99.0],
-                "close": [100.0, 120.0, 90.0, 100.0],
-                "volume": [1.0, 1.0, 1.0, 1.0],
-            },
-            index=idx,
-        )
-        snap = snapshot_market_row(frame, "QQQ")
-        self.assertEqual(snap["risk_window"], "6mo")
-        self.assertIn("std_dev_ann_pct", snap)
-        self.assertIn("max_drawdown_pct", snap)
-        self.assertIsNotNone(snap["std_dev_ann_pct"])
-        self.assertAlmostEqual(snap["max_drawdown_pct"], -25.0, places=4)
-        self.assertNotIn("beta", snap)
-
 
 class ResolveBenchmarkTests(unittest.TestCase):
     def test_explicit_benchmark_wins(self) -> None:

@@ -118,11 +118,7 @@ class Settings(BaseSettings):
     ADVISOR_NEWS_WINDOW_HOURS: int = 48
     ADVISOR_NEWS_HEADLINES_PER_TICKER: int = 3
     ADVISOR_HISTORY_MAX_TURNS: int = 10
-    ADVISOR_FETCH_QUOTES: bool = True
-    ADVISOR_FETCH_FUNDAMENTALS: bool = False
-    ADVISOR_ADHOC_ANALYSIS: bool = False
     ADVISOR_ADHOC_MAX_TICKERS: int = 3
-    ADVISOR_SCAN_ENABLED: bool = False
     ADVISOR_SCAN_MAX_TICKERS: int = 150
     ADVISOR_SCAN_CONCURRENCY: int = 12
     ADVISOR_SCAN_UNIVERSE_PATH: str = "data/advisor_scan_universe.yaml"

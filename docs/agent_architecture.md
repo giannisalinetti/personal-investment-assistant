@@ -2,14 +2,14 @@
 
 PIA is an **advisory-only** assistant. It never executes trades and has no access to the user’s portfolio. It reasons over a configured watchlist and public market data.
 
-This document explains the LangGraph **Monitor** pipeline and the separate **Advisor** path. For the full product spec, see [`SPEC.md`](../SPEC.md).
+This document explains the two LangGraph graphs: the **Monitor** pipeline and the **Advisor**. For the full product spec, see [`SPEC.md`](../SPEC.md).
 
 ## Two modes, one shared state
 
 | Mode | Trigger | LLM role | Purpose |
 |------|---------|----------|---------|
 | **Monitor** | Schedule / Refresh / `pia-run` | Fast structured calls (`get_llm()`, reasoning off on Ollama); **no** `@tool` | Detect changes, score news, emit alerts |
-| **Advisor** | Web / Telegram / CLI on demand | Deliberative (`get_advisor_llm()`) + optional **tool calls** (`get_quote`, `get_performance`, `rank_performance`, `get_risk`) | Interpret signals, answer questions, daily brief |
+| **Advisor** | Web / Telegram / CLI on demand | Routing, wording and a tool-calling agent (`get_advisor_llm()`); verdicts come from the same `decide()` as the Monitor | Verdicts, briefs, move explanations, open questions |
 
 ```mermaid
 flowchart TB
@@ -21,11 +21,13 @@ flowchart TB
   end
   subgraph advisorMode [Advisor]
     ui[Web_Telegram_CLI]
-    advisor[advisor_respond]
+    advisor[Advisor_LangGraph]
     tools[advisor_tools]
+    memory[data_pia.db_checkpoints]
     ui --> advisor
     stateFile --> advisor
     advisor -->|"bind_tools"| tools
+    advisor <--> memory
   end
   skills[.agents_skills]
   skills --> graph
@@ -36,7 +38,7 @@ Both modes share:
 
 - Watchlists: [`watchlists/stock.yaml`](../watchlists/stock.yaml), [`etf.yaml`](../watchlists/etf.yaml), [`etc.yaml`](../watchlists/etc.yaml) (defaults; Compose mounts read-only)
 - Optional UI overrides: `data/watchlists_override.json` on the data volume — merged in [`src/pia/config.py`](../src/pia/config.py) `load_watchlists()` via [`src/pia/watchlist_overlay.py`](../src/pia/watchlist_overlay.py); edited from Web **Settings**
-- Persisted Monitor output: `data/state.json` v2 ([`src/pia/state_persistence.py`](../src/pia/state_persistence.py)). It holds `calls` (one ActionCall per ticker), per-ticker `details` (technicals, headlines) and the `digest`, plus a legacy `signals` list the Advisor reads until Phase 4. The last action per ticker and the run log are in `data/pia.db` ([`src/pia/store.py`](../src/pia/store.py)).
+- Persisted Monitor output: `data/state.json` v2 ([`src/pia/state_persistence.py`](../src/pia/state_persistence.py)). It holds `calls` (one ActionCall per ticker), per-ticker `details` (technicals, headlines) and the `digest`. The last action per ticker, the run log, move explanations and the Advisor's conversation checkpoints are in `data/pia.db` ([`src/pia/store.py`](../src/pia/store.py)).
 - LLM factory: [`src/pia/llm.py`](../src/pia/llm.py) (`ollama` | `anthropic` | `openai` / `vllm`)
 
 ## Monitor LangGraph
@@ -64,7 +66,7 @@ flowchart LR
 | `news` | [`graphs/news.py`](../src/pia/graphs/news.py) | Fetches the feeds once. One batched structured LLM call returns sentiment and an optional risk phrase per ticker. The headline age is computed from the feed, not by the LLM. |
 | `decide` | [`decide.py`](../src/pia/decide.py) | Pure scoring of analysts, technicals, trend and news into an `ActionCall` with confidence, target, ATR stop and up to 3 reasons. |
 | `diff` | `graphs/monitor.py` | Compares with the last actions in SQLite (`data/pia.db`) and renders the digest ([`render.py`](../src/pia/render.py)). |
-| `notify` | `graphs/monitor.py` | Sends to Telegram (monospace digest) and/or email. |
+| `notify` | `graphs/monitor.py` | Sends the digest to Telegram (tickers in bold) and/or email (plain text). |
 | `persist` | [`state_persistence.py`](../src/pia/state_persistence.py), [`store.py`](../src/pia/store.py) | Writes `state.json` v2 (calls, details, digest) and records the run and its actions in SQLite. |
 
 ### When a notification is sent
@@ -92,70 +94,64 @@ The action, confidence, target and stop always come from code ([`decide.py`](../
 - News queries are biased by class (company name vs ETF vs commodity wording).
 - Dashboard, console, and notifications present **sections per class**.
 
-## Advisor path (not in the Monitor LangGraph)
+## Advisor LangGraph
 
-Advisor does **not** run inside the Monitor graph. It reads the latest `state.json`, may fetch headlines / optional fundamentals / indicator scans in Python, then calls `get_advisor_llm()` in a **tool-calling loop** so the model can request live data.
-
-Monitor still does **not** use LangChain `@tool` — its helpers under `src/pia/tools/` are plain Python functions invoked by graph nodes.
+Defined in [`src/pia/graphs/advisor.py`](../src/pia/graphs/advisor.py). The LLM routes the question and words the answer; whenever PIA gives a BUY / HOLD / TRIM / SELL, it comes from the same deterministic engine as the Monitor.
 
 ```mermaid
-flowchart TB
-  ask[User_ask_or_brief]
-  resolve[resolve_targets_skills]
-  fetch[News_optional_scan_fundamentals]
-  loop[invoke_with_tools]
-  ask --> resolve --> fetch --> loop
-  stateFile[data_state.json] --> loop
-  skills[.agents_skills] --> resolve
-  tools[get_quote_get_performance_rank_performance_get_risk]
-  loop -->|"model_tool_call"| tools
-  tools -->|"ToolMessage_JSON"| loop
-  loop --> answer[Final_text_answer]
+flowchart LR
+  startNode[START] --> route
+  route -->|verdict| assess
+  assess --> write_card
+  write_card --> guard
+  route -->|brief| brief
+  brief --> guard
+  route -->|why_move| why_move
+  why_move --> guard
+  route -->|agent| agent
+  agent -->|tool calls| tools
+  tools --> agent
+  agent --> guard
+  guard --> endNode[END]
 ```
+
+| Node | Code | Responsibility |
+|------|------|----------------|
+| `route` | `graphs/advisor.py` | One structured LLM call returns the intent (`verdict`, `why_move`, `agent`), tickers, an optional asset-class scope, the move date and whether it is a capital-allocation question. Company names map to watchlist tickers; other symbols are looked up on Yahoo. `/brief` skips this call. Router failures and unresolvable tickers go to `agent`. |
+| `assess` | [`graphs/advisor_tools.py`](../src/pia/graphs/advisor_tools.py) `verdict_for()` | Per ticker: the [`assess`](../src/pia/graphs/assess.py) subgraph, headline scoring ([`graphs/news.py`](../src/pia/graphs/news.py)) and `decide()`, exactly like one Monitor ticker. Works for tickers outside the watchlist. |
+| `write_card` | `graphs/advisor.py` | The LLM rewrites up to 3 reasons and the main risk; [`render.card()`](../src/pia/render.py) prints action, confidence, price, target and stop from the `ActionCall`. If the LLM fails, the engine's reasons are used. |
+| `brief` | `graphs/advisor.py` | `render.digest()` of the persisted calls. When `state.json` is older than `ADVISOR_STALE_STATE_HOURS`, the Monitor runs first (quietly). No LLM call. |
+| `why_move` | [`graphs/moves.py`](../src/pia/graphs/moves.py) `explain_move()` | The requested day (or the last trading day before it), else the latest notable move: move %, market context and the likely driver from dated headlines. Shares the cache with the dashboard chart. |
+| `agent` / `tools` | `graphs/advisor.py`, `ToolNode` | Tool-calling loop (up to 8 rounds) for everything else. The system prompt carries the rules, investor preferences, activated skills and one line per Monitor call, filtered to the asset-class scope. |
+| `guard` | `graphs/advisor.py` | Drops lines naming watchlist tickers of another class when a scope is set, prepends the stale-state warning (agent), adds a LINKS footer, and caps the length. |
+
+**Memory.** Conversation turns are checkpointed with `AsyncSqliteSaver` in `data/pia.db`, one thread per surface: `web`, `telegram:<chat_id>`, `cli`. Only the user question and the final answer are kept (the last `ADVISOR_HISTORY_MAX_TURNS` turns); tool traffic is per turn. `/clear` deletes the thread.
+
+**Streaming.** `astream_answer()` yields `status` events from node updates ("Assessing ASML…", "Fetching a quote for AAPL…"), `token` events from the agent's wording, then `done`. The web chat streams tokens over SSE; Telegram sends the first status and then the final reply.
 
 | Surface | Entry |
 |---------|--------|
-| Core | [`src/pia/nodes/advisor.py`](../src/pia/nodes/advisor.py) `advisor_respond()` |
-| Tool loop | [`src/pia/advisor_tool_loop.py`](../src/pia/advisor_tool_loop.py) `invoke_with_tools()` |
-| Web | [`src/pia/web/advisor_service.py`](../src/pia/web/advisor_service.py) SSE — logs on **`pia-web`** |
+| Web | [`src/pia/web/advisor_service.py`](../src/pia/web/advisor_service.py) SSE (`/api/advisor/stream`) — logs on **`pia-web`** |
 | Telegram | [`src/pia/main.py`](../src/pia/main.py) + [`src/pia/bot/telegram_handlers.py`](../src/pia/bot/telegram_handlers.py) — logs on **`pia-bot`** |
-| CLI | `uv run pia-advisor` |
+| CLI | `uv run pia-advisor` (REPL), `--ask "…"`, `--brief` |
 
-### Tools the Advisor model can call
+### Tools the Advisor agent can call
 
-When `ADVISOR_FETCH_QUOTES=true` (default), Advisor binds LangChain tools via `llm.bind_tools(...)` and runs until the model returns a final text message (or max rounds). The same path works for **Ollama** (tool-capable models), **Anthropic**, and **OpenAI** / OpenAI-compatible (`vllm`) through [`src/pia/llm.py`](../src/pia/llm.py).
+Bound with `llm.bind_tools(...)`; the same path works for tool-capable Ollama models, Anthropic and OpenAI-compatible backends.
 
-| Tool | Definition | When the model should call it | Returns |
-|------|------------|-------------------------------|---------|
-| `get_quote` | [`src/pia/tools/quote_tool.py`](../src/pia/tools/quote_tool.py) `@tool` | Needs live price, daily change %, volume, or currency for a ticker | JSON string (`ticker`, `price`, `change_pct`, `volume`, `currency`, `as_of`) |
-| `get_performance` | [`src/pia/tools/performance_tool.py`](../src/pia/tools/performance_tool.py) `@tool` | Single-ticker period return (`1wk` / `1mo` / `3mo` / `ytd` / `1y`) | JSON (`return_pct`, start/end prices & dates, or `error`) |
-| `rank_performance` | same module `@tool` | Best/worst across watchlist or an asset class | JSON (`ranked` by `return_pct` desc, `errors`) |
-| `get_risk` | [`src/pia/tools/risk_tool.py`](../src/pia/tools/risk_tool.py) `@tool` | Volatility / beta / max drawdown (`6mo` / `1y`) | JSON (`std_dev_ann_pct`, `max_drawdown_pct`, `beta`, `benchmark`, …) |
-| `compute_allocation` | [`src/pia/tools/allocation_tool.py`](../src/pia/tools/allocation_tool.py) `@tool` | Exact currency amounts from weights for stated capital | JSON (`legs[].amount`, `sum_amounts`, `ok`) |
+| Tool | Definition | Use |
+|------|------------|-----|
+| `get_action_call` | [`graphs/advisor_tools.py`](../src/pia/graphs/advisor_tools.py) | PIA's BUY/HOLD/TRIM/SELL call for any ticker inside a broader question |
+| `get_quote` | [`tools/quote_tool.py`](../src/pia/tools/quote_tool.py) | Live price, daily change %, volume, currency |
+| `get_performance` | [`tools/performance_tool.py`](../src/pia/tools/performance_tool.py) | One ticker's return over `1wk` / `1mo` / `3mo` / `ytd` / `1y` |
+| `rank_performance` | same module | Best/worst across the watchlist or an asset class |
+| `get_risk` | [`tools/risk_tool.py`](../src/pia/tools/risk_tool.py) | Volatility, max drawdown, beta (`6mo` / `1y`) |
+| `compute_allocation` | [`tools/allocation_tool.py`](../src/pia/tools/allocation_tool.py) | Exact currency amounts from weights for stated capital |
+| `get_analysts` | `graphs/advisor_tools.py` | Sell-side consensus, targets, 30-day up/downgrades |
+| `get_news` | `graphs/advisor_tools.py` | Fresh headlines for one ticker |
+| `scan_indicators` | `graphs/advisor_tools.py` → [`advisor_scan.py`](../src/pia/advisor_scan.py) | Rank the watchlist, a sector or the reference universe (`data/advisor_scan_universe.yaml`) by RSI, MACD histogram or EMA spread |
 
-Live quotes, period returns, risk stats, and allocation euros are **not** pre-fetched into the Advisor prompt when tools are enabled — the model must call them. Look for log lines `Advisor tool round N: get_quote` / `get_performance` / `rank_performance` / `get_risk` / `compute_allocation`. Investor preferences (`data/investor_preferences.json`, Settings) are injected into every Advisor prompt. See [`plans/get_risk_tool.md`](plans/get_risk_tool.md) and [`plans/allocation_advisor.md`](plans/allocation_advisor.md).
-
-**Asset-class hard scope (Advisor `/ask`):** when the question clearly names ETFs, stocks, or ETCs, watchlist + Monitor signals in the prompt are filtered to that class only (so a stock like `MU` cannot be cited as an ETF). Skills activate for the scoped class. Conversation history that mentions out-of-scope tickers is stripped when a class scope is active.
-
-**Period performance:** when `ADVISOR_FETCH_QUOTES=true` (tools enabled), period/ranking asks go through the LLM with instructions to call `rank_performance` / `get_performance`. When tools are disabled, Advisor returns a **deterministic refusal** instead of inventing returns. See [`plans/get_performance_tool.md`](plans/get_performance_tool.md).
-
-```mermaid
-sequenceDiagram
-  participant User
-  participant Advisor as advisor_respond
-  participant LLM as get_advisor_llm
-  participant Rank as rank_performance
-  User->>Advisor: best_ETF_last_week
-  Advisor->>LLM: scoped_ETFs_plus_tools
-  LLM-->>Advisor: tool_calls_rank_performance
-  Advisor->>Rank: asset_class_etf_period_1wk
-  Rank-->>Advisor: ranked_JSON
-  Advisor->>LLM: ToolMessage
-  LLM-->>Advisor: final_plain_text
-  Advisor-->>User: answer
-```
-
-Set `ADVISOR_FETCH_QUOTES=false` to disable Advisor tools (no live quotes or period returns). If `bind_tools` fails for a given backend, Advisor falls back to a plain invoke without tools.
+Live data is never pre-fetched into the agent prompt; the model calls the tools, and the rules forbid numbers that are not in the calls or tool results. See [`plans/get_risk_tool.md`](plans/get_risk_tool.md) and [`plans/allocation_advisor.md`](plans/allocation_advisor.md).
 
 ### Skills
 
@@ -163,21 +159,10 @@ Runtime Agent Skills ([agentskills.io](https://agentskills.io/specification)) li
 
 | Path | Activation |
 |------|------------|
-| **Advisor** | `select_skills()` by asset class and question intent |
+| **Advisor** | `select_skills()` by asset class, question keywords and the router's `allocation` flag |
 | **Monitor** | `select_monitor_skills()`: a lean subset for the batched news-scoring call |
 
 Shared catalog: `stock-analysis`, `etf-analysis`, `etc-analysis`, `market-technicals`, `news-sentiment`.
-
-### Daily brief structure
-
-`/brief` prompts the model for compact plain-text labels (not markdown headings):
-
-1. `STOCKS`
-2. `ETFS`
-3. `ETCS` (omit if watchlist empty)
-4. `THEMES` (short cross-class bullets, or `None.`)
-
-Context is grouped by `asset_class` before the LLM call so classes are not mixed into one soup.
 
 ## Scheduling surfaces
 
@@ -206,7 +191,7 @@ Factory details: [`src/pia/llm.py`](../src/pia/llm.py). Deploy-specific URLs: [c
 
 ## Telemetry
 
-Optional OTLP GenAI traces (`PIA_OTEL_ENABLED`). Spans include `pia.graph.*`, `gen_ai.chat.*`, `pia.advisor.*`, `pia.skills.activated`. Local Aspire Dashboard: [`deploy/otel/README.md`](../deploy/otel/README.md).
+Optional OTLP GenAI traces (`PIA_OTEL_ENABLED`). Spans include `pia.graph.*`, `gen_ai.chat.*`, `pia.advisor.route` (with `pia.advisor.intent`) and `pia.advisor.agent`. Local Aspire Dashboard: [`deploy/otel/README.md`](../deploy/otel/README.md).
 
 ## Related entry points
 

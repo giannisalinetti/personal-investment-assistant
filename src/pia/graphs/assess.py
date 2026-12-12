@@ -79,7 +79,8 @@ def build_assess_graph():
     builder.add_edge(START, "analysts")
     builder.add_edge(["prices", "analysts"], "build")
     builder.add_edge("build", END)
-    return builder.compile()
+    # Never inherit a caller's checkpointer (e.g. when run inside the Advisor graph).
+    return builder.compile(checkpointer=False)
 
 
 assess_graph = build_assess_graph()

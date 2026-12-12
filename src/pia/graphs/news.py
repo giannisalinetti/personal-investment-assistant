@@ -11,7 +11,12 @@ from pia.config import AssetClass, WatchlistEntry, settings
 from pia.llm import get_llm
 from pia.models import NewsView
 from pia.skills import format_monitor_skills_block, select_monitor_skills
-from pia.tools.news_fetcher import fetch_all_feeds, filter_relevant_articles, watchlist_google_news_feed
+from pia.tools.news_fetcher import (
+    fetch_all_feeds,
+    filter_relevant_articles,
+    ticker_query_terms,
+    watchlist_google_news_feed,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +49,9 @@ def age_label(published: str | None, *, now: datetime | None = None) -> str | No
 
 
 async def collect_headlines(entries: list[WatchlistEntry]) -> tuple[dict[str, list[dict]], list[str]]:
-    feeds = [watchlist_google_news_feed([e.ticker for e in entries])]
+    # Symbols alone find unrelated stories for short tickers (ANT, MU): search the names too.
+    terms = list(dict.fromkeys(t for e in entries for t in ticker_query_terms(e.ticker, e.name)))
+    feeds = [watchlist_google_news_feed(terms)]
     feeds += [url for url in settings.rss_feed_list if url not in feeds]
     articles, errors = await fetch_all_feeds(feeds)
     per_ticker = settings.MAX_NEWS_HEADLINES_PER_TICKER

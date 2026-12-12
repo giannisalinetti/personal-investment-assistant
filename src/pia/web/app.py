@@ -14,9 +14,9 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
-from pia.advisor_history import clear_history, load_turns
 from pia.cli import command_parser
 from pia.config import AssetClass, load_watchlist, settings, watchlist_counts
+from pia.graphs import advisor as advisor_graph
 from pia.graphs.moves import explain_move
 from pia.investor_preferences import load_preferences, save_preferences
 from pia.logging_config import configure_logging
@@ -27,7 +27,6 @@ from pia.monitor_scheduler import (
     stop_monitor_scheduler,
     trigger_monitor_run,
 )
-from pia.render import DISCLAIMER
 from pia.run_once import VALID_RUN_TYPES
 from pia.state_persistence import NEXT_RUNS
 from pia.tools.yfinance_tool import cached_history, validate_ticker
@@ -38,7 +37,7 @@ from pia.watchlist_overlay import (
     set_class_override,
     settings_snapshot,
 )
-from pia.web.advisor_service import stream_advisor
+from pia.web.advisor_service import WEB_THREAD_ID, stream_advisor
 from pia.web.auth import require_web_token
 from pia.web.chart import RANGES, chart_payload, move_on
 from pia.web.history_view import exchange_by_id, exchanges_from_turns
@@ -83,10 +82,12 @@ class PreferencesPutBody(BaseModel):
 
 
 @asynccontextmanager
-async def _lifespan(_app: FastAPI):
+async def _lifespan(app: FastAPI):
     start_monitor_scheduler()
     try:
-        yield
+        async with advisor_graph.open_advisor() as graph:
+            app.state.advisor = graph
+            yield
     finally:
         stop_monitor_scheduler()
 
@@ -136,27 +137,28 @@ def create_app() -> FastAPI:
         return JSONResponse(result, status_code=status_code)
 
     @app.get("/api/advisor/exchanges")
-    async def api_exchanges() -> JSONResponse:
-        turns = load_turns()
+    async def api_exchanges(request: Request) -> JSONResponse:
+        turns = await advisor_graph.history(request.app.state.advisor, WEB_THREAD_ID)
         exchanges = exchanges_from_turns(turns)
         items = [{"id": item["id"], "preview": item["preview"]} for item in reversed(exchanges)]
         return JSONResponse({"exchanges": items})
 
     @app.get("/api/advisor/exchanges/{exchange_id}")
-    async def api_exchange(exchange_id: int) -> JSONResponse:
-        exchange = exchange_by_id(load_turns(), exchange_id)
+    async def api_exchange(exchange_id: int, request: Request) -> JSONResponse:
+        turns = await advisor_graph.history(request.app.state.advisor, WEB_THREAD_ID)
+        exchange = exchange_by_id(turns, exchange_id)
         if exchange is None:
             raise HTTPException(status_code=404, detail="Exchange not found")
         return JSONResponse(exchange)
 
     @app.get("/api/advisor/history")
-    async def api_history() -> JSONResponse:
-        turns = load_turns()
+    async def api_history(request: Request) -> JSONResponse:
+        turns = await advisor_graph.history(request.app.state.advisor, WEB_THREAD_ID)
         return JSONResponse({"turns": turns[-20:]})
 
     @app.post("/api/advisor/clear")
-    async def api_clear() -> JSONResponse:
-        clear_history(telegram_chat_id="web")
+    async def api_clear(request: Request) -> JSONResponse:
+        await advisor_graph.clear(request.app.state.advisor, WEB_THREAD_ID)
         return JSONResponse({"cleared": True})
 
     @app.get("/api/advisor/stream")
@@ -174,6 +176,7 @@ def create_app() -> FastAPI:
 
         return StreamingResponse(
             stream_advisor(
+                graph=request.app.state.advisor,
                 mode=normalized,
                 question=question.strip(),
                 lock=request.app.state.advisor_lock,
@@ -191,6 +194,7 @@ def create_app() -> FastAPI:
         require_web_token(request)
         return StreamingResponse(
             stream_advisor(
+                graph=request.app.state.advisor,
                 mode="ask",
                 question=body.question.strip(),
                 lock=request.app.state.advisor_lock,
@@ -204,6 +208,7 @@ def create_app() -> FastAPI:
         require_web_token(request)
         return StreamingResponse(
             stream_advisor(
+                graph=request.app.state.advisor,
                 mode="brief",
                 question="",
                 lock=request.app.state.advisor_lock,
@@ -302,7 +307,6 @@ def create_app() -> FastAPI:
         return {
             "request": request,
             "active": active,
-            "disclaimer": DISCLAIMER,
             "model": model_label,
             "auth_required": settings.web_auth_required,
             "token_query": token_query,

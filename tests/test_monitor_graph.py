@@ -93,22 +93,14 @@ async def test_manual_run_sends_full_digest_and_persists(h):
     result = await monitor.run_monitor(run_type="manual")
     assert [c.action for c in result["calls"]] == ["BUY", "HOLD", "HOLD"]
     assert result["notified"] is True
-    assert len(h.sent) == 1 and h.sent[0].startswith("```\nPIA ·")
-    assert "ASML" in h.sent[0] and "⚪ HOLD  AAPL VWCE.DE" in h.sent[0]
+    assert len(h.sent) == 1 and h.sent[0].startswith("PIA ·")
+    assert "**ASML**" in h.sent[0] and "⚪ HOLD\n**" in h.sent[0] and "**AAPL**" in h.sent[0]
 
     doc = h.saved()
     assert doc["version"] == 2 and doc["notified"] is True
     assert [c["ticker"] for c in doc["calls"]] == ["ASML", "AAPL", "VWCE.DE"]
     assert doc["details"]["ASML"]["technical"]["rsi"] == 31
-    # Legacy shape kept for the current Advisor.
-    assert doc["signals"][0] == {
-        "ticker": "ASML",
-        "asset_class": "stock",
-        "signal": "BUY",
-        "confidence": "HIGH",
-        "strength": doc["calls"][0]["score"],
-        "rationale": " · ".join(doc["calls"][0]["reasons"]),
-    }
+    assert "signals" not in doc  # legacy Advisor shape dropped in Phase 4
 
 
 async def test_scheduled_runs_only_send_changes(h):
@@ -173,8 +165,8 @@ async def test_unassessable_ticker_is_flagged_in_full_digest_only(h, monkeypatch
     monkeypatch.setattr(monitor, "assess", assess)
 
     result = await monitor.run_monitor(run_type="manual")
-    assert "⚠️ No data  ZZZQ" in result["digest"]
-    assert "⚠️ No data  ZZZQ" in h.sent[0]
+    assert "⚠️ No data\nZZZQ" in result["digest"]
+    assert "⚠️ No data\nZZZQ" in h.sent[0]
     assert "ZZZQ: no price history" in h.saved()["errors"]
 
     h.tech["AAPL"] = (SELL_TECH, BEARS)
