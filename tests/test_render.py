@@ -99,7 +99,7 @@ def test_money_formats():
 
 
 def test_digest_bold_tickers_for_telegram_web_and_plain_for_email():
-    from pia.tools.telegram_format import to_telegram_html
+    from pia.tools.telegram_client import to_telegram_html
     from pia.web.format import render_advisor_markdown
 
     text = render.digest([VWCE, *HOLDS], when=WHEN)
