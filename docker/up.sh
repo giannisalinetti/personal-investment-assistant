@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PIA Compose helper — picks Podman or Docker and a Compose provider.
 # Usage: ./docker/up.sh [up|build|down|logs|ps|stub|gpu|help]
-# Default (no args or "up"): build + start host-Ollama stack.
+# Default (no args or "up"): build + start the stack (cloud model or host Ollama, from .env).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -23,7 +23,7 @@ usage() {
 Usage: ./docker/up.sh <command>
 
 Commands:
-  up      Build pia:local and start the default stack (host Ollama) [default]
+  up      Build pia:local and start the default stack (LLM from .env) [default]
   build   Build localhost/pia:local only
   down    Stop and remove the Compose stack
   logs    Follow pia-web logs (web UI, scheduler and Telegram bot)
@@ -35,7 +35,7 @@ Commands:
 Runtime (Podman preferred, else Docker) and Compose CLI are detected automatically.
 Also available via Makefile: make up | build | down | logs | stub | gpu
 
-Host Ollama networking (default up):
+Host Ollama networking (default up, only matters with a local model):
   Linux Podman — pasta maps 127.0.0.1:11434 to host loopback (Ollama stays on localhost)
   Docker       — host.docker.internal (Linux Engine: set OLLAMA_HOST=0.0.0.0:11434)
   Mac Desktop  — host gateway hostname; no pasta / no OLLAMA_HOST change
@@ -123,6 +123,26 @@ cmd_build_stub_image() {
   "$RUNTIME" build -t localhost/pia-llm-stub:local -f docker/llm-stub/Dockerfile docker/llm-stub
 }
 
+# Value of KEY in .env (last assignment wins): lower-cased, without quotes, spaces or comments.
+env_value() {
+  local line
+  line=$(grep -E "^[[:space:]]*$1=" .env 2>/dev/null | tail -n1 || true)
+  line=${line#*=}
+  line=${line%%#*}
+  line=$(printf '%s' "$line" | tr -d "\"' " | tr '[:upper:]' '[:lower:]')
+  echo "$line"
+}
+
+# The providers the Monitor and the Advisor resolve to, e.g. "anthropic anthropic".
+resolved_providers() {
+  local base monitor advisor
+  base=$(env_value PIA_LLM_PROVIDER)
+  base=${base:-ollama}
+  monitor=$(env_value PIA_LLM_MONITOR_PROVIDER)
+  advisor=$(env_value PIA_LLM_ADVISOR_PROVIDER)
+  echo "${monitor:-$base} ${advisor:-$base}"
+}
+
 print_up_banner() {
   local mode="$1"
   cat <<EOF
@@ -134,6 +154,17 @@ EOF
   if [[ "$mode" == stub || "$mode" == "gpu / vLLM" ]]; then
     cat <<EOF
 LLM is in-stack for this profile (stub or vLLM) — host Ollama is not required.
+
+Full guide: docs/compose.md
+EOF
+    return
+  fi
+
+  local providers
+  providers=$(resolved_providers)
+  if [[ " $providers " != *" ollama "* ]]; then
+    cat <<EOF
+LLM (Monitor, Advisor): ${providers} — from .env; host Ollama is not needed.
 
 Full guide: docs/compose.md
 EOF

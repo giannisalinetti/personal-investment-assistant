@@ -5,7 +5,7 @@ Operator and architecture guides for Personal Investment Assistant.
 | Guide | Audience |
 |-------|----------|
 | [agent_architecture.md](agent_architecture.md) | How Monitor (LangGraph) and Advisor work |
-| [compose.md](compose.md) | Home packaging — Docker / Podman Compose (host Ollama default) |
+| [compose.md](compose.md) | Home packaging — Docker / Podman Compose (cloud model or host Ollama) |
 | [kubernetes.md](kubernetes.md) | Kubernetes (kind, GPU, cloud-only) |
 | [openshift.md](openshift.md) | OpenShift + OpenShift AI (vLLM serving) |
 | [plans/get_performance_tool.md](plans/get_performance_tool.md) | Advisor `get_performance` / `rank_performance` |
