@@ -37,7 +37,7 @@ from pia.watchlist_overlay import (
 )
 from pia.web.advisor_service import WEB_THREAD_ID, stream_advisor
 from pia.web.auth import require_web_token
-from pia.web.chart import RANGES, chart_payload, move_on
+from pia.web.chart import RANGES, chart_payload, move_on, sparklines
 from pia.web.history_view import exchange_by_id, exchanges_from_turns
 from pia.web.state_view import get_dashboard_view
 
@@ -231,6 +231,10 @@ def create_app() -> FastAPI:
         if payload is None:
             raise HTTPException(status_code=404, detail=f"No price data for {symbol} in this range")
         return JSONResponse(payload)
+
+    @app.get("/api/sparklines")
+    async def api_sparklines() -> JSONResponse:
+        return JSONResponse(await sparklines(sorted(effective_tickers())))
 
     @app.get("/api/chart/{ticker}/moves/{day}")
     async def api_chart_move(ticker: str, day: str) -> JSONResponse:

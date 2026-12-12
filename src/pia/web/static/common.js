@@ -1,4 +1,4 @@
-/** Shared helpers — auth token + theme toggle. */
+/** Shared helpers: auth token, colour-scheme toggle, confirmation dialog. */
 (function () {
   const params = new URLSearchParams(window.location.search);
   const token = params.get("token");
@@ -17,44 +17,92 @@
     return stored ? `?token=${encodeURIComponent(stored)}` : "";
   };
 
-  const THEME_KEY = "pia-theme";
+  // ---- Colour scheme: follow the system unless the user pinned the opposite one.
+  // The inline script in base.html applies the stored value before first paint;
+  // CSS maps <meta name="color-scheme"> to the color-scheme property.
+  const SCHEME_KEY = "pia-color-scheme";
+  const meta = document.querySelector('meta[name="color-scheme"]');
+  const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
 
-  function currentTheme() {
-    const attr = document.documentElement.getAttribute("data-theme");
-    if (attr === "dark" || attr === "light") return attr;
+  function stored() {
     try {
-      const stored = localStorage.getItem(THEME_KEY);
-      if (stored === "dark" || stored === "light") return stored;
+      const value = localStorage.getItem(SCHEME_KEY);
+      return value === "light" || value === "dark" ? value : null;
     } catch (_) {
-      /* ignore */
-    }
-    return "light";
-  }
-
-  function applyTheme(theme) {
-    const next = theme === "dark" ? "dark" : "light";
-    document.documentElement.setAttribute("data-theme", next);
-    try {
-      localStorage.setItem(THEME_KEY, next);
-    } catch (_) {
-      /* ignore */
-    }
-    const btn = document.getElementById("theme-toggle");
-    if (btn) {
-      btn.textContent = next === "dark" ? "Light" : "Night";
-      btn.setAttribute("aria-label", next === "dark" ? "Switch to light mode" : "Switch to night mode");
+      return null;
     }
   }
 
-  window.piaApplyTheme = applyTheme;
+  function rendered() {
+    const pinned = meta?.content;
+    if (pinned === "light" || pinned === "dark") return pinned;
+    return systemDark.matches ? "dark" : "light";
+  }
 
-  document.addEventListener("DOMContentLoaded", function () {
-    applyTheme(currentTheme());
-    const btn = document.getElementById("theme-toggle");
-    if (btn) {
-      btn.addEventListener("click", function () {
-        applyTheme(currentTheme() === "dark" ? "light" : "dark");
-      });
+  function applyScheme(value) {
+    if (meta) meta.content = value || "light dark";
+  }
+
+  function toggleScheme() {
+    const target = rendered() === "dark" ? "light" : "dark";
+    const system = systemDark.matches ? "dark" : "light";
+    // Toggling back to the system's scheme undoes the override instead of pinning it.
+    const next = target === system ? null : target;
+    try {
+      if (next) localStorage.setItem(SCHEME_KEY, next);
+      else localStorage.removeItem(SCHEME_KEY);
+    } catch (_) {
+      /* not persisted, still applied */
     }
+    applyScheme(next);
+  }
+
+  // Another tab changed the override.
+  window.addEventListener("storage", (event) => {
+    if (event.key === SCHEME_KEY) applyScheme(stored());
   });
+
+  document.getElementById("theme-toggle")?.addEventListener("click", toggleScheme);
+
+  // ---- Confirmation dialog (native <dialog> in base.html) instead of window.confirm().
+  const dialog = document.getElementById("pia-confirm");
+
+  /**
+   * Ask before a destructive action. Resolves true only when the confirm button is used;
+   * Cancel, Esc and a click outside all resolve false.
+   */
+  window.piaConfirm = function (message, { title = "Are you sure?", confirmLabel = "Confirm" } = {}) {
+    if (!dialog) return Promise.resolve(false);
+    dialog.querySelector("#pia-confirm-title").textContent = title;
+    dialog.querySelector("#pia-confirm-message").textContent = message;
+    dialog.querySelector("#pia-confirm-ok").textContent = confirmLabel;
+    dialog.returnValue = "";
+    return new Promise((resolve) => {
+      dialog.addEventListener(
+        "close",
+        () => {
+          const ok = dialog.returnValue === "confirm";
+          dialog.returnValue = "";
+          resolve(ok);
+        },
+        { once: true }
+      );
+      dialog.showModal();
+    });
+  };
+
+  // Light dismiss where <dialog closedby> is missing (Safari): press and release outside.
+  if (dialog && !("closedBy" in HTMLDialogElement.prototype)) {
+    const outside = (e) => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    let pressedOutside = false;
+    dialog.addEventListener("pointerdown", (e) => {
+      pressedOutside = outside(e);
+    });
+    dialog.addEventListener("pointerup", (e) => {
+      if (pressedOutside && outside(e)) dialog.close();
+    });
+  }
 })();

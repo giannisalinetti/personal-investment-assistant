@@ -101,101 +101,300 @@
     </div>`;
   }
 
-  function renderRows(rows) {
-    let html = `<table class="signals-table"><thead>
-      <tr><th></th><th>Instrument</th><th>Action</th><th>Conf.</th><th>Price</th><th>Why</th></tr></thead><tbody>`;
-    if (!rows || rows.length === 0) {
-      html += `<tr><td colspan="6" class="muted">Nothing on the watchlist for this class.</td></tr>`;
+  // ---- Hero, summary tiles, asset-class tabs and instrument cards ----
+
+  const CLASS_PARAM = "class";
+  const ACTION_ORDER = ["BUY", "SELL", "TRIM", "HOLD"];
+  const CONF_LEVEL = { Low: 1, Med: 2, High: 3 };
+  const nativeFocusgroup = Object.hasOwn(HTMLElement.prototype, "focusGroup");
+  let selectedClass = new URLSearchParams(window.location.search).get(CLASS_PARAM);
+  let sparks = null; // ticker -> {c: [...], sessions, chg_pct}; null until loaded
+
+  function signedPct(value, digits = 0) {
+    const n = Number(value);
+    const sign = n > 0 ? "+" : n < 0 ? "−" : "";
+    return `${sign}${Math.abs(n).toFixed(digits)}%`;
+  }
+
+  function ageText(hours) {
+    if (hours == null) return "";
+    if (hours < 1) return `${Math.max(1, Math.round(hours * 60))} min ago`;
+    if (hours < 48) return `${Math.round(hours)} h ago`;
+    return `${Math.round(hours / 24)} days ago`;
+  }
+
+  function allRows(data) {
+    return (data.sections || []).flatMap((s) => s.rows || []);
+  }
+
+  function renderHero(data) {
+    const eyebrow = document.getElementById("hero-eyebrow");
+    const title = document.getElementById("hero-title");
+    const sub = document.getElementById("hero-sub");
+    if (!data.available) {
+      if (title) title.textContent = "No Monitor results yet";
+      return;
     }
-    for (const r of rows || []) {
-      const ticker = String(r.ticker || "").toUpperCase();
-      const expanded = expandedTicker === ticker;
-      const was = r.was ? ` <span class="muted">(was ${escapeHtml(r.was)})</span>` : "";
-      const pill = r.status
-        ? r.status === "nodata"
-          ? `<span class="pill pill-na">NO DATA</span>`
-          : `<span class="pill pill-hold">PENDING</span>`
-        : `<span class="pill pill-${String(r.action).toLowerCase()}">${escapeHtml(r.action)}</span>${was}`;
-      const emoji = r.status === "nodata" ? "⚠️" : r.emoji || "";
-      html += `<tr class="signal-row" data-ticker="${escapeHtml(ticker)}" aria-expanded="${expanded}" tabindex="0" role="button">
-        <td>${emoji}</td>
-        <td><div class="ticker-cell">
-          <span class="ticker-symbol">${escapeHtml(ticker)}</span>
-          <span class="ticker-name">${escapeHtml(r.name || ticker)}</span>
-        </div></td>
-        <td class="nowrap">${pill}</td>
-        <td>${escapeHtml(r.confidence || "—")}</td>
-        <td class="nowrap">${escapeHtml(r.price || "—")}</td>
-        <td class="rationale-preview">${escapeHtml(r.reasons || "")}</td>
-      </tr>`;
-      if (expanded) {
-        html += `<tr class="signal-detail-row"><td colspan="6">${renderDetail(r)}</td></tr>`;
-      }
+    const counts = data.action_counts || {};
+    const parts = ACTION_ORDER.filter((a) => counts[a]).map(
+      (a) => `<span class="count-${a.toLowerCase()}">${counts[a]} ${a}</span>`
+    );
+    if (title) title.innerHTML = parts.length ? parts.join(" · ") : "No calls yet";
+    if (eyebrow) {
+      const bits = ["Monitor", data.last_run_label, data.run_type].filter(Boolean);
+      if (data.skipped) bits.push("skipped: markets closed");
+      eyebrow.textContent = bits.join(" · ");
     }
-    return html + `</tbody></table>`;
+    if (sub) {
+      sub.textContent = `Model ${data.model || "—"} · ${data.notified ? "Telegram notified" : "not notified"} ·`;
+    }
+  }
+
+  function renderTiles(data) {
+    const counts = data.watchlist_counts || {};
+    const rows = allRows(data).filter((r) => !r.status);
+    const actionable = rows.filter((r) => r.action && r.action !== "HOLD");
+    const named = actionable.slice(0, 3).map((r) => r.ticker);
+    const more = actionable.length - named.length;
+    const best = rows
+      .filter((r) => r.upside_pct != null)
+      .reduce((a, b) => (a && a.upside_pct >= b.upside_pct ? a : b), null);
+    const stale = Boolean(data.stale_warning);
+
+    return `<section class="tiles" aria-label="Summary">
+      <div class="tile">
+        <span class="label">Watchlist</span>
+        <span class="value">${data.watchlist_count ?? 0}</span>
+        <span class="hint">${counts.stock || 0} stocks · ${counts.etf || 0} ETFs · ${counts.etc || 0} ETCs</span>
+      </div>
+      <div class="tile${actionable.length ? " good" : ""}">
+        <span class="label">Actionable calls</span>
+        <span class="value">${actionable.length}</span>
+        <span class="hint">${
+          actionable.length
+            ? escapeHtml(named.join(", ") + (more > 0 ? ` and ${more} more` : ""))
+            : "Everything is HOLD"
+        }</span>
+      </div>
+      <div class="tile">
+        <span class="label">Biggest analyst upside</span>
+        <span class="value">${best ? signedPct(best.upside_pct) : "—"}</span>
+        <span class="hint">${
+          best
+            ? escapeHtml(`${best.ticker} · ${best.price_now} → ${best.target_label} · ${best.action} (${best.confidence})`)
+            : "No analyst targets"
+        }</span>
+      </div>
+      <div class="tile${stale ? " warn-tile" : ""}">
+        <span class="label">Freshness</span>
+        <span class="value small">${escapeHtml(data.last_run_label || "—")}</span>
+        <span class="hint">${escapeHtml(stale ? data.stale_warning : ageText(data.state_age_hours))}</span>
+      </div>
+    </section>`;
+  }
+
+  function sparkHtml(row) {
+    if (sparks === null) return `<div class="spark-skeleton" aria-hidden="true"></div>`;
+    const s = sparks[row.ticker];
+    if (!s || !s.c || s.c.length < 2) return "";
+    const values = s.c.filter((v) => v != null);
+    const lo = Math.min(...values);
+    const hi = Math.max(...values);
+    const span = hi - lo || 1;
+    const W = 300;
+    const H = 56;
+    const pts = s.c.map((v, i) => [
+      ((i * W) / (s.c.length - 1)).toFixed(1),
+      v == null ? null : (4 + (H - 8) * (1 - (v - lo) / span)).toFixed(1),
+    ]).filter((p) => p[1] != null);
+    const line = "M" + pts.map((p) => p.join(" ")).join(" L");
+    const area = `${line} L${W} ${H} L0 ${H} Z`;
+    const dir = s.chg_pct < 0 ? "down" : "up";
+    const period = s.sessions < 60 ? `Since listing · ${s.sessions} sessions` : "Last 3 months";
+    const label = `${row.ticker} close, ${period.toLowerCase()}, ${dir} ${Math.abs(s.chg_pct)}%`;
+    return `<figure class="spark ${dir}">
+      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${escapeHtml(label)}">
+        <path class="area" d="${area}"/>
+        <path class="line" d="${line}" vector-effect="non-scaling-stroke"/>
+      </svg>
+      <figcaption><span>${period}</span><span class="chg">${signedPct(s.chg_pct, 1)}</span></figcaption>
+    </figure>`;
+  }
+
+  function cardHtml(row) {
+    const ticker = String(row.ticker || "").toUpperCase();
+    const open = expandedTicker === ticker;
+    const action = String(row.action || "").toLowerCase();
+    let pill;
+    if (row.status === "nodata") pill = `<span class="pill pill-na">NO DATA</span>`;
+    else if (row.status === "pending") pill = `<span class="pill pill-pending">PENDING</span>`;
+    else pill = `<span class="pill pill-${action}">${escapeHtml(row.action)}</span>`;
+    const was = row.was ? `<span class="was">was ${escapeHtml(row.was)}</span>` : "";
+
+    let body;
+    if (row.status) {
+      body = `<p class="status-note">${escapeHtml(row.reasons)}</p>`;
+    } else {
+      const up = row.upside_pct;
+      const target =
+        row.target_label != null
+          ? `<span class="target">target ${escapeHtml(row.target_label)}${
+              up != null ? ` <span class="${up < 0 ? "down" : "up"}">${signedPct(up)}</span>` : ""
+            }</span>`
+          : "";
+      const bar =
+        up != null
+          ? `<div class="upside" aria-hidden="true"><span class="${up < 0 ? "neg" : ""}" style="inline-size: ${Math.max(2, Math.min(100, Math.abs(up)))}%"></span></div>`
+          : "";
+      const level = CONF_LEVEL[row.confidence] || 0;
+      const meter = [1, 2, 3].map((n) => `<span class="${n <= level ? "on" : ""}"></span>`).join("");
+      const chips = (row.reasons_list || []).map((r) => `<li>${escapeHtml(r)}</li>`).join("");
+      body = `${sparkHtml(row)}
+        <div class="price-block">
+          <div class="price-row"><span class="now">${escapeHtml(row.price_now || row.price)}</span>${target}</div>
+          ${bar}
+        </div>
+        <div class="conf"><span class="label">Confidence</span><span class="meter" aria-hidden="true">${meter}</span><strong>${escapeHtml(row.confidence || "—")}</strong></div>
+        ${chips ? `<ul class="chips" aria-label="Reasons">${chips}</ul>` : ""}`;
+    }
+
+    return `<article class="card act-${action}${open ? " is-open" : ""}" data-ticker="${escapeHtml(ticker)}">
+      <header class="card-head">
+        <div><h3>${escapeHtml(ticker)}</h3><span class="name">${escapeHtml(row.name || ticker)}</span></div>
+        <div class="badges">${pill}${was}</div>
+      </header>
+      ${body}
+      ${open ? renderDetail(row) : ""}
+      <footer class="card-foot">
+        <button type="button" class="link-btn" data-toggle="${escapeHtml(ticker)}" aria-expanded="${open}">
+          ${open ? "Hide details" : "Chart and details"}
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+        </button>
+      </footer>
+    </article>`;
+  }
+
+  function currentClass(data) {
+    const sections = data.sections || [];
+    if (sections.some((s) => s.asset_class === selectedClass)) return selectedClass;
+    return (sections.find((s) => (s.rows || []).length) || sections[0] || {}).asset_class;
+  }
+
+  function renderTabs(data) {
+    const sections = data.sections || [];
+    const active = currentClass(data);
+    const tabs = sections
+      .map((s) => {
+        const on = s.asset_class === active;
+        const roving = nativeFocusgroup ? "" : ` tabindex="${on ? 0 : -1}"`;
+        return `<button type="button" role="tab" id="tab-${s.asset_class}" data-class="${s.asset_class}" aria-selected="${on}"${
+          on ? " focusgroupstart" : ""
+        }${roving}>${escapeHtml(s.label)}<span class="count">${s.watchlist_count}</span></button>`;
+      })
+      .join("");
+    const panels = sections
+      .map((s) => {
+        const on = s.asset_class === active;
+        const rows = s.rows || [];
+        const inner = rows.length
+          ? `<div class="cards">${rows.map(cardHtml).join("")}</div>`
+          : `<p class="muted empty-class">Nothing on the watchlist for this class.</p>`;
+        return `<div role="tabpanel" id="panel-${s.asset_class}" data-class="${s.asset_class}" aria-labelledby="tab-${s.asset_class}"${
+          on ? "" : ' hidden="until-found"'
+        }>${inner}</div>`;
+      })
+      .join("");
+    return `<section aria-label="Calls by asset class">
+      <div class="tabs-bar">
+        <div class="tablist" role="tablist" focusgroup="tablist nomemory" aria-label="Asset class">${tabs}</div>
+        <p class="note">Sorted by action, then conviction</p>
+      </div>
+      ${panels}
+    </section>`;
   }
 
   function render(data) {
+    renderHero(data);
     if (!data.available) {
       root.innerHTML = `<p class="warn">${escapeHtml(data.message)}</p>`;
       return;
     }
-    const counts = data.watchlist_counts || {};
     let html = "";
-    if (data.stale_warning) {
-      html += `<p class="warn">${escapeHtml(data.stale_warning)}</p>`;
-    }
-    html += `<dl class="meta-grid">
-      <dt>Last run</dt><dd>${escapeHtml(data.last_run)}</dd>
-      <dt>Actions</dt><dd>${data.actions} of ${data.watchlist_count}
-        (stocks ${counts.stock || 0}, ETFs ${counts.etf || 0}, ETCs ${counts.etc || 0})
-        · ${data.notified ? "notified" : "not notified"}</dd>
-      <dt>Model</dt><dd>${escapeHtml(data.model)}</dd>
-    </dl>`;
-    for (const section of data.sections || []) {
-      html += `<h2>${escapeHtml(section.label)} <span class="muted">(${section.watchlist_count} on watchlist)</span></h2>`;
-      html += renderRows(section.rows);
-    }
+    if (data.stale_warning) html += `<p class="warn">${escapeHtml(data.stale_warning)}</p>`;
+    html += renderTiles(data);
+    html += renderTabs(data);
     if (data.errors && data.errors.length) {
-      html += `<h2>Errors</h2><ul class="errors">`;
-      for (const e of data.errors) html += `<li>${escapeHtml(e)}</li>`;
-      html += `</ul>`;
+      html += `<section><h2>Errors</h2><ul class="errors">${data.errors
+        .map((e) => `<li>${escapeHtml(e)}</li>`)
+        .join("")}</ul></section>`;
     }
-    html += `<p class="muted">TRIM / SELL apply if you hold the position.</p>`;
     root.innerHTML = html;
+    root.querySelectorAll('[role="tabpanel"][hidden]').forEach((panel) => {
+      // Find-in-page revealed a hidden class: select its tab.
+      panel.addEventListener("beforematch", () => selectClass(panel.dataset.class));
+    });
     mountChart(data);
+  }
+
+  function rerender() {
+    if (root._lastData) render(root._lastData);
+  }
+
+  function selectClass(assetClass, { focus = false } = {}) {
+    selectedClass = assetClass;
+    const url = new URL(window.location.href);
+    url.searchParams.set(CLASS_PARAM, assetClass);
+    history.replaceState(null, "", url);
+    rerender();
+    if (focus) root.querySelector(`#tab-${assetClass}`)?.focus();
   }
 
   function mountChart(data) {
     const host = root.querySelector(".price-chart");
     if (!host || !window.piaPriceChart) return;
     const ticker = host.getAttribute("data-ticker");
-    let levels = {};
-    for (const section of data.sections || []) {
-      const row = (section.rows || []).find((r) => r.ticker === ticker);
-      if (row) levels = row.levels || {};
-    }
-    window.piaPriceChart.mount(host, ticker, levels);
+    const row = allRows(data).find((r) => r.ticker === ticker);
+    window.piaPriceChart.mount(host, ticker, (row && row.levels) || {});
   }
 
   root.addEventListener("click", function (event) {
-    if (event.target.closest(".signal-detail-row")) return;
-    const row = event.target.closest("tr.signal-row");
-    if (!row || !root.contains(row)) return;
-    const ticker = row.getAttribute("data-ticker");
-    if (!ticker) return;
+    const tab = event.target.closest('[role="tab"]');
+    if (tab && root.contains(tab)) {
+      if (tab.getAttribute("aria-selected") !== "true") selectClass(tab.dataset.class, { focus: true });
+      return;
+    }
+    const toggle = event.target.closest("[data-toggle]");
+    if (!toggle || !root.contains(toggle)) return;
+    const ticker = toggle.getAttribute("data-toggle");
     expandedTicker = expandedTicker === ticker ? null : ticker;
-    // Re-render from last payload if present
-    if (root._lastData) render(root._lastData);
+    rerender();
+    root.querySelector(`[data-toggle="${CSS.escape(ticker)}"]`)?.focus();
   });
 
+  // Arrow keys move between tabs where focusgroup is not native (selection by activation).
   root.addEventListener("keydown", function (event) {
-    if (event.key !== "Enter" && event.key !== " ") return;
-    const row = event.target.closest("tr.signal-row");
-    if (!row || !root.contains(row)) return;
+    if (nativeFocusgroup) return;
+    const tab = event.target.closest('[role="tab"]');
+    if (!tab) return;
+    const tabs = [...tab.parentElement.querySelectorAll('[role="tab"]')];
+    const i = tabs.indexOf(tab);
+    const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[event.key];
+    if (next === undefined) return;
     event.preventDefault();
-    row.click();
+    const target = tabs[(next + tabs.length) % tabs.length];
+    tabs.forEach((t) => t.setAttribute("tabindex", t === target ? "0" : "-1"));
+    target.focus();
   });
+
+  async function loadSparks() {
+    try {
+      const res = await fetch("/api/sparklines" + tokenQuery(), { headers: authHeaders() });
+      sparks = res.ok ? await res.json() : {};
+    } catch (_) {
+      sparks = {};
+    }
+    rerender();
+  }
 
   async function refresh() {
     try {
@@ -211,7 +410,7 @@
         render(root._lastData);
       }
       if (refreshLabel) {
-        refreshLabel.textContent = new Date().toLocaleTimeString();
+        refreshLabel.textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
       }
     } catch (_) {
       /* ignore polling errors */
@@ -242,6 +441,7 @@
       } else {
         if (runStatus) runStatus.textContent = "Monitor finished.";
         await refresh();
+        loadSparks();
       }
     } catch (err) {
       if (runStatus) runStatus.textContent = "Monitor request failed.";
@@ -254,7 +454,7 @@
     btnRefresh.addEventListener("click", runMonitor);
   }
 
-  // Prefer API payload; keep SSR until first fetch fills
+  // Server-rendered payload first, then poll the API.
   try {
     const initial = root.getAttribute("data-initial");
     if (initial) {
@@ -266,5 +466,6 @@
   }
 
   refresh();
+  loadSparks();
   setInterval(refresh, 10000);
 })();
