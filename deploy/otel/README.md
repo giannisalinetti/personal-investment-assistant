@@ -20,7 +20,7 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:18889
 OTEL_SERVICE_NAME=pia
 ```
 
-Restart `pia-web` / `pia-bot` / run `uv run pia-graph`. Spans appear for:
+Restart `pia web`, or run `uv run pia monitor --print`. Spans appear for:
 
 - `gen_ai.chat.monitor` / `gen_ai.chat.advisor` (LLM calls)
 - `pia.graph.*` (Monitor nodes)

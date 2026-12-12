@@ -48,13 +48,13 @@ podman build -t localhost/pia-llm-stub:local -f docker/llm-stub/Dockerfile docke
 
 | File | Role |
 |------|------|
-| [`docker/compose.yml`](../docker/compose.yml) | Base stack: `pia-web`, `pia-bot`, one-shot `pia-run`; optional `llm-stub` / `vllm` / `ofelia` |
+| [`docker/compose.yml`](../docker/compose.yml) | Base stack: `pia-web` (web UI, scheduler, Telegram bot), one-shot `pia-run`; optional `llm-stub` / `vllm` / `ofelia` |
 | [`docker/compose.podman.yml`](../docker/compose.podman.yml) | Linux Podman host-Ollama: pasta `-T,11434` (loopback map) |
 | [`docker/compose.docker.yml`](../docker/compose.docker.yml) | Docker: `host.docker.internal` via `host-gateway` |
 | [`docker/compose.stub.yml`](../docker/compose.stub.yml) | Force PIA → stub via DNS alias `vllm` (adds `depends_on: llm-stub`) |
 | [`docker/compose.gpu.yml`](../docker/compose.gpu.yml) | Force PIA → real vLLM service (adds `depends_on: vllm`) |
 | [`docker/compose.schedule.yml`](../docker/compose.schedule.yml) | Turn **off** in-process scheduler when using Ofelia |
-| [`docker/ofelia.ini`](../docker/ofelia.ini) | Ofelia cron → ephemeral `pia-run` containers |
+| [`docker/ofelia.ini`](../docker/ofelia.ini) | Ofelia cron → ephemeral `pia monitor` containers |
 
 Project name is `pia` (named volumes like `pia_pia-data`).
 
@@ -62,7 +62,7 @@ Project name is `pia` (named volumes like `pia_pia-data`).
 
 | Profile / override | Purpose |
 |--------------------|---------|
-| (default) | `pia-web` + `pia-bot` + one-shot `pia-run` — LLM from `.env` (usually host Ollama) |
+| (default) | `pia-web` (incl. Telegram bot) + one-shot `pia-run` — LLM from `.env` (usually host Ollama) |
 | `--profile stub` + `compose.stub.yml` | OpenAI-compatible stub (Service DNS alias `vllm`) |
 | `--profile gpu` + `compose.gpu.yml` | Real [vLLM](https://docs.vllm.ai/) on NVIDIA |
 | `--profile schedule` + `compose.schedule.yml` | Ofelia external cron (mutually exclusive with in-process scheduler) |
@@ -116,10 +116,8 @@ flowchart LR
   end
   subgraph composeNet [Compose]
     web[pia-web]
-    bot[pia-bot]
   end
   web -->|"host_Ollama_URL"| ollama
-  bot -->|"host_Ollama_URL"| ollama
 ```
 
 ### Stub smoke (no GPU, no Ollama)
@@ -127,20 +125,20 @@ flowchart LR
 ```bash
 podman-compose -f docker/compose.yml -f docker/compose.stub.yml --profile stub up -d
 curl -s http://127.0.0.1:8765/api/health
-podman-compose -f docker/compose.yml -f docker/compose.stub.yml --profile stub run --rm pia-run --run-type manual
+podman-compose -f docker/compose.yml -f docker/compose.stub.yml --profile stub run --rm pia-run pia monitor --run-type manual
 ```
 
 ### vLLM on NVIDIA (Compose GPU profile)
 
 ```bash
-export VLLM_MODEL=Qwen/Qwen3-8B   # optional
+export VLLM_MODEL=Qwen/Qwen3-8B   # optional: model the vllm container serves (Compose variable)
 podman-compose -f docker/compose.yml -f docker/compose.gpu.yml --profile gpu up -d
 ```
 
 ```bash
 PIA_LLM_PROVIDER=vllm
-OPENAI_BASE_URL=http://vllm:8000/v1   # or LLM_BASE_URL=
-OPENAI_MODEL=Qwen/Qwen3-8B            # or VLLM_MODEL=
+OPENAI_BASE_URL=http://vllm:8000/v1
+OPENAI_MODEL=Qwen/Qwen3-8B
 OPENAI_API_KEY=not-needed
 ```
 
@@ -158,7 +156,7 @@ Cloud mode sends watchlist tickers, signals, and headlines to the provider.
 
 ### Default: in-process APScheduler
 
-With `PIA_MONITOR_SCHEDULER=true` (default on `pia-web`), Monitor runs at **08:00 / 13:00 / 17:30** in `TIMEZONE` via [`src/pia/monitor_scheduler.py`](../src/pia/monitor_scheduler.py). Default Compose sets `PIA_MONITOR_SCHEDULER=false` on `pia-bot` so only one process owns the schedule. `pia-run` also starts once on `up` for an immediate Monitor pass.
+With `PIA_MONITOR_SCHEDULER=true` (default on `pia-web`), Monitor runs at **08:00 / 13:00 / 17:30** in `TIMEZONE` via [`src/pia/monitor_scheduler.py`](../src/pia/monitor_scheduler.py). `pia-web` also runs the Telegram bot (`PIA_TELEGRAM_ENABLED`), so one process owns both the schedule and the bot. `pia-run` also starts once on `up` for an immediate Monitor pass.
 
 - Dashboard **Refresh Monitor** → `POST /api/monitor/run` (manual, locked)
 - No Docker socket or Ofelia required
@@ -175,7 +173,7 @@ podman-compose -f docker/compose.yml -f docker/compose.schedule.yml \
   --profile schedule up -d
 ```
 
-Ofelia starts ephemeral `localhost/pia:local` containers running `pia-run --run-type …`. Requires a Docker-compatible socket (`/var/run/docker.sock`). Adjust volume names in `ofelia.ini` if your Compose project name is not `pia`.
+Ofelia starts ephemeral `localhost/pia:local` containers running `pia monitor --run-type …`. Requires a Docker-compatible socket (`/var/run/docker.sock`). Adjust volume names in `ofelia.ini` if your Compose project name is not `pia`.
 
 ```mermaid
 flowchart TB

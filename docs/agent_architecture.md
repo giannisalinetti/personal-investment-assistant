@@ -8,7 +8,7 @@ This document explains the two LangGraph graphs: the **Monitor** pipeline and th
 
 | Mode | Trigger | LLM role | Purpose |
 |------|---------|----------|---------|
-| **Monitor** | Schedule / Refresh / `pia-run` | Fast structured calls (`get_llm()`, reasoning off on Ollama); **no** `@tool` | Detect changes, score news, emit alerts |
+| **Monitor** | Schedule / Refresh / `pia monitor` | Fast structured calls (`get_llm()`, reasoning off on Ollama); **no** `@tool` | Detect changes, score news, emit alerts |
 | **Advisor** | Web / Telegram / CLI on demand | Routing, wording and a tool-calling agent (`get_advisor_llm()`); verdicts come from the same `decide()` as the Monitor | Verdicts, briefs, move explanations, open questions |
 
 ```mermaid
@@ -73,7 +73,7 @@ flowchart LR
 
 | Run | Sends |
 |-----|-------|
-| `manual` (dashboard Refresh Monitor, `pia-run`, `pia-graph`, Compose startup) | Always the full digest; changed tickers are marked "(was X)". `--quiet` sends nothing. |
+| `manual` (dashboard Refresh Monitor, `pia monitor`, Compose startup) | Always the full digest; changed tickers are marked "(was X)". `--quiet` sends nothing. |
 | `end_of_day` (17:30) | Always the full digest |
 | `pre_market` (08:00), `midday` (13:00) | Only tickers whose action changed since the last run; silent otherwise |
 
@@ -131,9 +131,9 @@ flowchart LR
 
 | Surface | Entry |
 |---------|--------|
-| Web | [`src/pia/web/advisor_service.py`](../src/pia/web/advisor_service.py) SSE (`/api/advisor/stream`) — logs on **`pia-web`** |
-| Telegram | [`src/pia/main.py`](../src/pia/main.py) + [`src/pia/bot/telegram_handlers.py`](../src/pia/bot/telegram_handlers.py) — logs on **`pia-bot`** |
-| CLI | `uv run pia-advisor` (REPL), `--ask "…"`, `--brief` |
+| Web | [`src/pia/web/advisor_service.py`](../src/pia/web/advisor_service.py) SSE (`/api/advisor/stream`) — logs on **`pia web`** |
+| Telegram | [`src/pia/bot/app.py`](../src/pia/bot/app.py) + [`src/pia/bot/telegram_handlers.py`](../src/pia/bot/telegram_handlers.py) — runs inside **`pia web`** (or `pia bot` alone) |
+| CLI | `pia ask` (REPL), `pia ask "…"`, `pia ask --brief` |
 
 ### Tools the Advisor agent can call
 
@@ -170,7 +170,7 @@ Who runs Monitor on the clock depends on the environment:
 
 | Environment | Mechanism | `PIA_MONITOR_SCHEDULER` |
 |-------------|-----------|-------------------------|
-| Local `uv run pia-web` / default Compose | APScheduler in [`src/pia/monitor_scheduler.py`](../src/pia/monitor_scheduler.py) | `true` (default) |
+| Local `pia web` / default Compose | APScheduler in [`src/pia/monitor_scheduler.py`](../src/pia/monitor_scheduler.py) | `true` (default) |
 | Compose Ofelia profile | External cron containers | `false` — see [compose.md](compose.md) |
 | Kubernetes / OpenShift | CronJobs `pia-run-*` | `false` on Deployments — see [kubernetes.md](kubernetes.md), [openshift.md](openshift.md) |
 
@@ -183,7 +183,7 @@ Default: **Ollama on the host** (`PIA_LLM_PROVIDER=ollama`).
 | Provider | Typical env |
 |----------|-------------|
 | Ollama | `OLLAMA_BASE_URL`, `OLLAMA_MODEL` |
-| vLLM / OpenAI-compatible | `PIA_LLM_PROVIDER=vllm`, `OPENAI_BASE_URL` or `LLM_BASE_URL`, `OPENAI_MODEL` or `VLLM_MODEL` |
+| vLLM / OpenAI-compatible | `PIA_LLM_PROVIDER=vllm`, `OPENAI_BASE_URL`, `OPENAI_MODEL` |
 | Anthropic | `PIA_LLM_PROVIDER=anthropic`, `ANTHROPIC_API_KEY` |
 | Split | `PIA_LLM_MONITOR_PROVIDER` / `PIA_LLM_ADVISOR_PROVIDER` |
 
@@ -197,8 +197,8 @@ Optional OTLP GenAI traces (`PIA_OTEL_ENABLED`). Spans include `pia.graph.*`, `g
 
 | Command | Role |
 |---------|------|
-| `uv run pia-web` | Web UI + optional in-process scheduler |
-| `uv run pia-bot` | Telegram + optional in-process scheduler |
-| `uv run pia-run --run-type …` | One-shot Monitor (timers / CronJobs / Ofelia) |
-| `uv run pia-graph` | Dev Monitor run with Rich console |
-| `uv run pia-console` | Read-only terminal dashboard of `state.json` |
+| `pia web` | Web UI, in-process scheduler (`PIA_MONITOR_SCHEDULER`) and Telegram bot (`PIA_TELEGRAM_ENABLED`) |
+| `pia bot` | Telegram bot on its own (only without `pia web`) |
+| `pia monitor [--run-type …] [--quiet] [--print]` | One-shot Monitor (timers / CronJobs / Ofelia; `--print` shows the digest) |
+| `pia ask ["…"] [--brief]` | Advisor in the terminal (no question: interactive) |
+| `pia console` | Read-only terminal dashboard of `state.json` |

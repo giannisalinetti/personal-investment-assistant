@@ -91,7 +91,7 @@ Dashboard: http://127.0.0.1:8765
 
 If Advisor fails with a connection error, see [docs/compose.md](docs/compose.md) troubleshooting (runtime-specific Ollama listen / URL rules). Never use `http://localhost:11434` *inside* a container.
 
-Default Monitor schedule is in-process APScheduler inside `pia-web` (08:00 / 13:00 / 17:30). Set `PIA_MONITOR_SCHEDULER=false` if you use K8s CronJobs or Compose Ofelia instead.
+Default Monitor schedule is in-process APScheduler inside `pia web` (08:00 / 13:00 / 17:30). Set `PIA_MONITOR_SCHEDULER=false` if you use K8s CronJobs or Compose Ofelia instead.
 
 Full Compose guide (profiles, volumes, troubleshooting): [docs/compose.md](docs/compose.md).
 
@@ -104,8 +104,8 @@ uv sync
 cp .env.example .env   # OLLAMA_BASE_URL=http://localhost:11434 is fine on the host
 open -a Ollama
 ollama pull qwen3:8b   # same model as OLLAMA_MODEL — PIA does not pull it
-uv run pia-web         # http://127.0.0.1:8765
-# optional: uv run pia-bot | pia-run | pia-graph | pia-console | pia-advisor
+uv run pia web         # http://127.0.0.1:8765, plus the Telegram bot when TELEGRAM_* are set
+# also: uv run pia ask "…" | pia monitor --print | pia console | pia --help
 make check             # ruff + mypy + pytest (dev group installed by uv sync)
 ```
 
@@ -143,7 +143,7 @@ PIA · Fri 11 Dec · 17:30 · 2 actions
 
 - **08:00 / 13:00:** sends only when a ticker's action changes, for example "TSLA TRIM (was HOLD)".
 - **17:30:** always sends the full digest.
-- **Manual runs** (dashboard **Refresh Monitor**, `pia-run`, `pia-graph`): always send the full digest. `--quiet` refreshes without sending; `--print` writes the digest to stdout.
+- **Manual runs** (dashboard **Refresh Monitor**, `pia monitor`): always send the full digest. `--quiet` refreshes without sending; `--print` writes the digest to stdout.
 
 ### Price chart and notable moves
 
@@ -170,7 +170,7 @@ Edit separate files under `watchlists/`:
 
 ## LLM providers
 
-Default is **Ollama on the host** (see Quick start). For cloud / SOTA APIs, change `.env` and restart `pia-web` / `pia-bot`. Watchlist tickers, signals, and headlines are sent to the provider you choose.
+Default is **Ollama on the host** (see Quick start). For cloud / SOTA APIs, change `.env` and restart `pia web`. Watchlist tickers, signals, and headlines are sent to the provider you choose.
 
 ### Anthropic (example)
 
@@ -208,8 +208,8 @@ OPENAI_MODEL=gpt-6.2-sol
 
 ```bash
 PIA_LLM_PROVIDER=vllm
-OPENAI_BASE_URL=http://vllm:8000/v1   # or LLM_BASE_URL= / RHOAI route
-OPENAI_MODEL=Qwen/Qwen3-8B            # or VLLM_MODEL=
+OPENAI_BASE_URL=http://vllm:8000/v1   # or an RHOAI route
+OPENAI_MODEL=Qwen/Qwen3-8B
 OPENAI_API_KEY=not-needed
 ```
 

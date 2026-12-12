@@ -6,7 +6,7 @@
 #   podman build -t localhost/pia:local -f docker/Dockerfile .
 #   podman build -t localhost/pia-llm-stub:local -f docker/llm-stub/Dockerfile docker/llm-stub
 #   podman-compose -f docker/compose.yml -f docker/compose.stub.yml --profile stub up -d
-#   podman-compose -f docker/compose.yml -f docker/compose.stub.yml --profile stub run --rm pia-run monitor --run-type manual
+#   podman-compose -f docker/compose.yml -f docker/compose.stub.yml --profile stub run --rm pia-run pia monitor --run-type manual
 #
 # GPU host (NVIDIA + vLLM):
 #   podman-compose -f docker/compose.yml -f docker/compose.gpu.yml --profile gpu up -d
