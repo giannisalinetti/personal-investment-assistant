@@ -23,7 +23,6 @@ dependencies = [
     "opentelemetry-sdk>=1.44.0",
     "pandas>=2.3.3",
     "pandas-market-calendars>=5.4.0",
-    "pandas-ta>=0.4.71b0",
     "pydantic-settings>=2.14.1",
     "python-telegram-bot>=22.7",
     "pyyaml>=6.0.3",
@@ -74,7 +73,6 @@ known-first-party = ["pia"]
 testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-filterwarnings = ["ignore::DeprecationWarning:pandas_ta.*"]
 
 [tool.mypy]
 python_version = "3.12"
@@ -84,10 +82,3 @@ ignore_missing_imports = true
 check_untyped_defs = true
 warn_unused_ignores = true
 
-# Legacy modules slated for removal/rewrite in the v2 plan (Advisor/Monitor graphs,
-# single CLI, init_chat_model, pandas-ta removal). Drop entries as they are replaced.
-[[tool.mypy.overrides]]
-module = [
-    "pia.tools.indicators",
-]
-ignore_errors = true

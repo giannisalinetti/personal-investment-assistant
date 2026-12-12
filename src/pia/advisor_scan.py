@@ -10,10 +10,11 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
+import pandas as pd
 import yaml
 
 from pia.config import PROJECT_ROOT, WatchlistEntry, settings
-from pia.tools.indicators import compute_indicators
+from pia.tools.technicals import ema, macd, rsi
 from pia.tools.yfinance_tool import fetch_ohlcv
 
 logger = logging.getLogger(__name__)
@@ -124,26 +125,24 @@ def _cap_tickers(tickers: list[str]) -> list[str]:
     return unique[: settings.ADVISOR_SCAN_MAX_TICKERS]
 
 
-def _metric_value(metric: str, frame) -> float | None:
-    latest = frame.iloc[-1]
+def _last(series: pd.Series) -> float | None:
+    value = series.iloc[-1] if len(series) else None
+    return None if value is None or pd.isna(value) else float(value)
+
+
+def metric_value(metric: str, frame: pd.DataFrame) -> float | None:
+    """Latest value of a scan metric on a daily OHLCV frame (None when history is too short)."""
+    close = frame["close"].astype(float)
     if metric == "rsi_14":
-        value = latest.get("rsi_14")
-        return float(value) if value == value else None  # NaN check
-
+        return _last(rsi(close, 14))
     if metric == "macd_hist":
-        for column in frame.columns:
-            if column.startswith("MACDh_"):
-                value = latest.get(column)
-                return float(value) if value == value else None
-        return None
-
+        line, signal = macd(close)
+        return _last(line - signal)
     if metric == "ema_spread_pct":
-        ema20 = latest.get("ema_20")
-        ema50 = latest.get("ema_50")
-        if ema20 != ema20 or ema50 != ema50 or ema50 == 0:
+        ema20, ema50 = _last(ema(close, 20)), _last(ema(close, 50))
+        if ema20 is None or not ema50:
             return None
-        return ((float(ema20) - float(ema50)) / float(ema50)) * 100.0
-
+        return (ema20 - ema50) / ema50 * 100.0
     return None
 
 
@@ -157,8 +156,7 @@ async def _scan_one_ticker(
             frame = await fetch_ohlcv(ticker)
             if frame is None:
                 return ticker, None, f"{ticker}: insufficient OHLCV"
-            enriched = compute_indicators(frame)
-            value = _metric_value(metric, enriched)
+            value = metric_value(metric, frame)
             if value is None:
                 return ticker, None, f"{ticker}: {metric} unavailable"
             return ticker, value, None
