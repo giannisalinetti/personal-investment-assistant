@@ -14,6 +14,7 @@ from telegram.ext import Application, CommandHandler, ContextTypes
 
 from pia.bot.telegram_handlers import (
     ADVISOR_KEY,
+    EMBEDDED_KEY,
     ask_command,
     brief_command,
     clear_command,
@@ -93,6 +94,7 @@ async def start_embedded(advisor: Any) -> Application | None:
         return None
     application = build_application(standalone=False)
     application.bot_data[ADVISOR_KEY] = advisor
+    application.bot_data[EMBEDDED_KEY] = True
     await application.initialize()
     assert application.updater is not None
     # drop_pending_updates avoids a burst of stale commands after wake from sleep

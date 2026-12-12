@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from telegram import Update
@@ -14,8 +15,12 @@ from pia.tools.telegram_client import reply_telegram_text, telegram_configured
 
 logger = logging.getLogger(__name__)
 
-# bot_data key for the compiled Advisor graph (opened in main._post_init).
+# bot_data key for the compiled Advisor graph (pia web's, or opened by pia bot's post_init).
 ADVISOR_KEY = "advisor"
+# bot_data flag: the bot runs inside pia web, so /stop must not end the shared event loop.
+EMBEDDED_KEY = "embedded"
+# Keeps the background stop task referenced until it finishes.
+_STOP_TASK_KEY = "stop_task"
 
 
 def _authorized(update: Update) -> bool:
@@ -118,9 +123,27 @@ async def stop_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         return
     if update.message is None:
         return
+    application = context.application
+    if application.bot_data.get(EMBEDDED_KEY):
+        # Inside pia web: stop polling only. stop_running() would stop the web server's loop.
+        # Application.stop() waits for running handlers, so it can't be awaited from this one.
+        await update.message.reply_text(
+            "Stopping the Telegram bot. The web dashboard keeps running; restart pia web to bring the bot back."
+        )
+        logger.info("Stop requested via Telegram (bot inside pia web)")
+        application.bot_data[_STOP_TASK_KEY] = asyncio.create_task(_stop_embedded_bot(application))
+        return
     await update.message.reply_text("Shutting down PIA Advisor…")
     logger.info("Stop requested via Telegram")
-    context.application.stop_running()
+    application.stop_running()
+
+
+async def _stop_embedded_bot(application) -> None:
+    if application.updater is not None and application.updater.running:
+        await application.updater.stop()
+    if application.running:
+        await application.stop()
+    logger.info("Telegram bot stopped (pia web keeps running)")
 
 
 async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
