@@ -2,7 +2,7 @@
 
 PIA is an **advisory-only** assistant. It never executes trades and has no access to the user’s portfolio. It reasons over a configured watchlist and public market data.
 
-This document explains the two LangGraph graphs: the **Monitor** pipeline and the **Advisor**. For the full product spec, see [`SPEC.md`](../SPEC.md).
+This document explains the LangGraph graphs: the **Monitor** pipeline with its per-ticker **assess** subgraph, the **moves** graph that explains price moves, and the **Advisor**. For the full product spec, see [`SPEC.md`](../SPEC.md).
 
 ## Two modes, one shared state
 
@@ -14,7 +14,7 @@ This document explains the two LangGraph graphs: the **Monitor** pipeline and th
 ```mermaid
 flowchart TB
   subgraph monitorMode [Monitor]
-    sched[Scheduler_or_pia_run]
+    sched[Scheduler_or_pia_monitor]
     graph[LangGraph_pipeline]
     sched --> graph
     graph --> stateFile[data_state.json]
@@ -69,6 +69,17 @@ flowchart LR
 | `notify` | `graphs/monitor.py` | Sends the digest to Telegram (tickers in bold) and/or email (plain text). |
 | `persist` | [`state_persistence.py`](../src/pia/state_persistence.py), [`store.py`](../src/pia/store.py) | Writes `state.json` v2 (calls, details, digest) and records the run and its actions in SQLite. |
 
+Each `assess` branch is its own small graph ([`graphs/assess.py`](../src/pia/graphs/assess.py)); the Advisor reuses it for verdicts, so both reach the same call:
+
+```mermaid
+flowchart LR
+  startNode[START] --> prices
+  startNode --> analysts
+  prices --> build
+  analysts --> build
+  build --> endNode[END]
+```
+
 ### When a notification is sent
 
 | Run | Sends |
@@ -93,6 +104,29 @@ The action, confidence, target and stop always come from code ([`decide.py`](../
 - Fundamentals / P/E-style metrics are stock-oriented; ETF/ETC paths soften or skip valuation where N/A.
 - News queries are biased by class (company name vs ETF vs commodity wording).
 - Dashboard, console, and notifications present **sections per class**.
+
+## Moves LangGraph
+
+Defined in [`src/pia/graphs/moves.py`](../src/pia/graphs/moves.py). It explains one notable price move: the dashboard chart calls it when you click a move marker, and the Advisor's `why_move` branch calls it for "Why did MSFT jump on 30 July?".
+
+```mermaid
+flowchart LR
+  startNode[START] --> news
+  startNode --> market
+  news --> rank
+  market --> rank
+  rank --> explain
+  explain --> endNode[END]
+```
+
+| Node | Responsibility |
+|------|----------------|
+| `news` | Google News search limited to the move's sessions (previous close to move day), by symbol and company name. |
+| `market` | The listing's benchmark (S&P 500, DAX, AEX, FTSE 100 or CAC 40) that day and the beta-adjusted excess move, labelled *stock-specific* or *mostly market-wide*. |
+| `rank` | Deterministic relevance ranking of the headlines; flags earnings news. |
+| `explain` | One structured LLM call: a short "likely driver" citing the headlines, or null when none plausibly explains the move. |
+
+`explain_move()` caches the result per ticker and day in `data/pia.db`. Explanations of moves less than 3 days old are refreshed after 6 hours, because news keeps arriving; older ones are kept. A failed LLM call is not cached, so the next click retries. The UI words the driver as *likely*: the news and the move happened together, which doesn't prove one caused the other.
 
 ## Advisor LangGraph
 
@@ -178,14 +212,17 @@ Dashboard **Refresh Monitor** (`POST /api/monitor/run`) always triggers one manu
 
 ## LLM providers (summary)
 
-Default: **Ollama on the host** (`PIA_LLM_PROVIDER=ollama`).
+Cloud and local models are equal choices (see the README's [Choose your model](../README.md#choose-your-model)); `ollama` is the code default only so a fresh checkout runs without an account.
 
 | Provider | Typical env |
 |----------|-------------|
-| Ollama | `OLLAMA_BASE_URL`, `OLLAMA_MODEL` |
+| Anthropic | `PIA_LLM_PROVIDER=anthropic`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` (default `claude-sonnet-5-5`) |
+| OpenAI | `PIA_LLM_PROVIDER=openai`, `OPENAI_API_KEY`, `OPENAI_MODEL` (default `gpt-6.2-sol`) |
+| Ollama | `PIA_LLM_PROVIDER=ollama`, `OLLAMA_BASE_URL`, `OLLAMA_MODEL` |
 | vLLM / OpenAI-compatible | `PIA_LLM_PROVIDER=vllm`, `OPENAI_BASE_URL`, `OPENAI_MODEL` |
-| Anthropic | `PIA_LLM_PROVIDER=anthropic`, `ANTHROPIC_API_KEY` |
 | Split | `PIA_LLM_MONITOR_PROVIDER` / `PIA_LLM_ADVISOR_PROVIDER` |
+
+Models are built with LangChain's `init_chat_model`; a `GenAITracer` callback adds one OpenTelemetry span per call. Claude models get no `temperature` and use native JSON-schema structured output; OpenAI's own API gets no `temperature` either (self-hosted servers do).
 
 Factory details: [`src/pia/llm.py`](../src/pia/llm.py). Deploy-specific URLs: [compose.md](compose.md), [kubernetes.md](kubernetes.md), [openshift.md](openshift.md).
 
