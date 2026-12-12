@@ -18,7 +18,7 @@ spec:
             - name: pia-run
               image: pia:local
               imagePullPolicy: IfNotPresent
-              command: ["pia-run", "--run-type", "pre_market"]
+              command: ["pia", "monitor", "--run-type", "pre_market"]
               envFrom:
                 - configMapRef:
                     name: pia-config
@@ -64,7 +64,7 @@ spec:
             - name: pia-run
               image: pia:local
               imagePullPolicy: IfNotPresent
-              command: ["pia-run", "--run-type", "midday"]
+              command: ["pia", "monitor", "--run-type", "midday"]
               envFrom:
                 - configMapRef:
                     name: pia-config
@@ -110,7 +110,7 @@ spec:
             - name: pia-run
               image: pia:local
               imagePullPolicy: IfNotPresent
-              command: ["pia-run", "--run-type", "end_of_day"]
+              command: ["pia", "monitor", "--run-type", "end_of_day"]
               envFrom:
                 - configMapRef:
                     name: pia-config
@@ -158,7 +158,7 @@ spec:
             - name: pia-run
               image: pia:local
               imagePullPolicy: IfNotPresent
-              command: ["pia-run", "--run-type", "manual"]
+              command: ["pia", "monitor", "--run-type", "manual"]
               envFrom:
                 - configMapRef:
                     name: pia-config

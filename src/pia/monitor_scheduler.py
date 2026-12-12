@@ -1,4 +1,4 @@
-"""In-process Monitor scheduler (APScheduler) shared by pia-web and pia-bot."""
+"""In-process Monitor scheduler (APScheduler) for pia web, or pia bot on its own."""
 
 from __future__ import annotations
 

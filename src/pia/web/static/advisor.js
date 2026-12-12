@@ -428,7 +428,7 @@
       source.close();
       activeSource = null;
       setBusy(false);
-      showStatus("Connection lost. Is pia-web still running?");
+      showStatus("Connection lost. Is pia web still running?");
       snapshotBeforeLeave();
     };
   }

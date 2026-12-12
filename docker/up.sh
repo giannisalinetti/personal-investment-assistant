@@ -26,7 +26,7 @@ Commands:
   up      Build pia:local and start the default stack (host Ollama) [default]
   build   Build localhost/pia:local only
   down    Stop and remove the Compose stack
-  logs    Follow pia-web / pia-bot logs
+  logs    Follow pia-web logs (web UI, scheduler and Telegram bot)
   ps      Show Compose services
   stub    Build + start stub profile (no GPU / no Ollama)
   gpu     Build + start GPU vLLM profile
@@ -180,7 +180,7 @@ cmd_up() {
   ensure_env
   cmd_build
   compose_net_args default
-  echo "Starting default stack (pia-web + pia-bot + one-shot pia-run) …"
+  echo "Starting default stack (pia-web + one-shot pia-run) …"
   if [[ ${#COMPOSE_NET_ARGS[@]} -gt 0 ]]; then
     echo "Networking override: ${COMPOSE_NET_ARGS[*]}"
   fi
@@ -205,7 +205,7 @@ cmd_down() {
 
 cmd_logs() {
   ensure_env
-  compose -f "$COMPOSE_FILE" logs -f pia-web pia-bot
+  compose -f "$COMPOSE_FILE" logs -f pia-web
 }
 
 cmd_ps() {

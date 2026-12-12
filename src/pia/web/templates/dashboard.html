@@ -9,7 +9,7 @@
     {% for name, time in next_runs.items() %}{{ time }}{% if not loop.last %}, {% endif %}{% endfor %}
     ({{ timezone }}).
     {% else %}
-    In-process scheduler is off — use CronJobs / Ofelia / <code>pia-run</code>.
+    In-process scheduler is off — use CronJobs / Ofelia / <code>pia monitor</code>.
     {% endif %}
   </p>
   <p class="toolbar">

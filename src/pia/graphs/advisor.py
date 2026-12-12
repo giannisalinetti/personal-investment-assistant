@@ -303,7 +303,7 @@ async def brief_node(state: AdvisorState) -> dict:
             errors.append(f"refresh failed ({exc})")
     if document is None:
         return {
-            "answer": "No Monitor run yet. Run the Monitor first (dashboard Refresh or pia-run).",
+            "answer": "No Monitor run yet. Run the Monitor first (dashboard Refresh or `pia monitor`).",
             "errors": errors,
         }
 

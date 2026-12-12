@@ -39,12 +39,7 @@ build-backend = "hatchling.build"
 packages = ["src/pia"]
 
 [project.scripts]
-pia-graph = "pia.run_once:graph_main"
-pia-run = "pia.run_once:main"
-pia-console = "pia.console:main"
-pia-advisor = "pia.run_advisor:main"
-pia-bot = "pia.main:main"
-pia-web = "pia.web.app:main"
+pia = "pia.cli:main"
 
 [dependency-groups]
 dev = [

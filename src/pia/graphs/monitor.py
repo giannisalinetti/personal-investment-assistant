@@ -5,7 +5,7 @@
               └─ Send            → news   ┴→ decide → diff → notify → persist → END
 
 Notification rules (see plan_digest):
-- manual runs (dashboard Refresh, pia-run/pia-graph) always send the full digest unless quiet;
+- manual runs (dashboard Refresh, `pia monitor`) always send the full digest unless quiet;
 - end_of_day always sends the full digest;
 - pre_market / midday send only tickers whose action changed since the last run.
 """

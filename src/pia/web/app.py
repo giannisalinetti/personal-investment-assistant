@@ -1,4 +1,4 @@
-"""FastAPI web application — `uv run pia-web`."""
+"""FastAPI web application — `pia web`."""
 
 from __future__ import annotations
 
@@ -14,12 +14,10 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
-from pia.cli import command_parser
 from pia.config import AssetClass, load_watchlist, settings, watchlist_counts
 from pia.graphs import advisor as advisor_graph
 from pia.graphs.moves import explain_move
 from pia.investor_preferences import load_preferences, save_preferences
-from pia.logging_config import configure_logging
 from pia.monitor_scheduler import (
     monitor_busy,
     monitor_status,
@@ -43,7 +41,6 @@ from pia.web.chart import RANGES, chart_payload, move_on
 from pia.web.history_view import exchange_by_id, exchanges_from_turns
 from pia.web.state_view import get_dashboard_view
 
-configure_logging()
 logger = logging.getLogger(__name__)
 
 WEB_DIR = Path(__file__).resolve().parent
@@ -83,11 +80,17 @@ class PreferencesPutBody(BaseModel):
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
+    from pia.bot.app import start_embedded, stop_embedded
+
     start_monitor_scheduler()
     try:
         async with advisor_graph.open_advisor() as graph:
             app.state.advisor = graph
-            yield
+            bot = await start_embedded(graph)
+            try:
+                yield
+            finally:
+                await stop_embedded(bot)
     finally:
         stop_monitor_scheduler()
 
@@ -356,24 +359,8 @@ def create_app() -> FastAPI:
     return app
 
 
-def _parse_args() -> None:
-    parser = command_parser(
-        "pia-web",
-        "Local web UI — Monitor dashboard and Advisor chat.",
-        epilog=(
-            "Serves on PIA_WEB_HOST:PIA_WEB_PORT (default 127.0.0.1:8765).\n"
-            "Set PIA_WEB_TOKEN to require X-PIA-Token header or ?token= on API calls.\n"
-            "PIA_MONITOR_SCHEDULER=true (default) runs Monitor at 08:00/13:00/17:30.\n\n"
-            "Example:\n"
-            "  uv run pia-web\n"
-            "  open http://127.0.0.1:8765"
-        ),
-    )
-    parser.parse_args()
-
-
-def main() -> None:
-    _parse_args()
+def serve() -> None:
+    """``pia web``: dashboard, Advisor chat, Monitor scheduler and (optionally) the Telegram bot."""
     app = create_app()
     logger.info(
         "Starting PIA web UI on http://%s:%s",
@@ -386,7 +373,3 @@ def main() -> None:
         port=settings.PIA_WEB_PORT,
         log_level=settings.LOG_LEVEL.lower(),
     )
-
-
-if __name__ == "__main__":
-    main()

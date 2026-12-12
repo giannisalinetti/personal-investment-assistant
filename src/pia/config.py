@@ -7,16 +7,15 @@ import os
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal, Self
+from typing import Literal
 
 import yaml
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Repo / app root holding watchlists/, data/, logs/ and .agents/.
 # src/pia/config.py -> parents[2]; override with PIA_HOME for non-editable installs.
 PROJECT_ROOT = Path(os.environ.get("PIA_HOME") or Path(__file__).resolve().parents[2])
-DEFAULT_WATCHLIST_PATH = PROJECT_ROOT / "watchlist.yaml"
 WATCHLISTS_DIR = PROJECT_ROOT / "watchlists"
 
 DEFAULT_RSI_OVERSOLD = 30.0
@@ -89,9 +88,6 @@ class Settings(BaseSettings):
     OPENAI_API_KEY: str = ""
     OPENAI_BASE_URL: str = ""
     OPENAI_MODEL: str = "gpt-4o"
-    # SPEC / Phase 5 aliases — mapped onto OPENAI_* in model_validator
-    LLM_BASE_URL: str = ""
-    VLLM_MODEL: str = ""
 
     TELEGRAM_BOT_TOKEN: str = ""
     TELEGRAM_CHAT_ID: str = ""
@@ -127,8 +123,10 @@ class Settings(BaseSettings):
     PIA_WEB_PORT: int = 8765
     PIA_WEB_TOKEN: str = ""
 
-    # In-process Monitor schedule (pia-web / pia-bot). Set false under K8s CronJobs or Ofelia.
+    # In-process Monitor schedule (pia web / pia bot). Set false under K8s CronJobs or Ofelia.
     PIA_MONITOR_SCHEDULER: bool = True
+    # `pia web` also runs the Telegram bot when TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID are set.
+    PIA_TELEGRAM_ENABLED: bool = True
 
     PIA_OTEL_ENABLED: bool = False
     OTEL_EXPORTER_OTLP_ENDPOINT: str = "http://127.0.0.1:18889"
@@ -141,15 +139,6 @@ class Settings(BaseSettings):
     @property
     def web_auth_required(self) -> bool:
         return bool(self.PIA_WEB_TOKEN.strip())
-
-    @model_validator(mode="after")
-    def apply_openai_aliases(self) -> Self:
-        """Map LLM_BASE_URL → OPENAI_BASE_URL and VLLM_MODEL → OPENAI_MODEL."""
-        if self.LLM_BASE_URL.strip() and not self.OPENAI_BASE_URL.strip():
-            self.OPENAI_BASE_URL = self.LLM_BASE_URL.strip()
-        if self.VLLM_MODEL.strip():
-            self.OPENAI_MODEL = self.VLLM_MODEL.strip()
-        return self
 
     def resolved_monitor_provider(self) -> str:
         return (self.PIA_LLM_MONITOR_PROVIDER or self.PIA_LLM_PROVIDER or "ollama").strip().lower()
@@ -174,19 +163,6 @@ def _parse_class_file(path: Path, asset_class: AssetClass) -> list[WatchlistEntr
     return entries
 
 
-def _load_legacy_watchlist(path: Path) -> list[WatchlistEntry]:
-    """Load deprecated root watchlist.yaml (stocks + etfs sections)."""
-    with path.open(encoding="utf-8") as handle:
-        raw = yaml.safe_load(handle) or {}
-    entries: list[WatchlistEntry] = []
-    for section, asset_class in (("stocks", "stock"), ("etfs", "etf"), ("etcs", "etc")):
-        for item in raw.get(section, []) or []:
-            data = dict(item)
-            data["asset_class"] = asset_class
-            entries.append(WatchlistEntry.model_validate(data))
-    return entries
-
-
 def load_watchlists(directory: Path | None = None) -> list[WatchlistEntry]:
     """Load stocks, ETFs, and ETCs from watchlists/*.yaml, merged with data overlay.
 
@@ -207,16 +183,8 @@ def load_watchlists(directory: Path | None = None) -> list[WatchlistEntry]:
     return merge_watchlists(defaults, load_overlay_raw())
 
 
-def load_watchlist(path: Path | None = None) -> list[WatchlistEntry]:
-    """Load watchlist entries (all asset classes).
-
-    ``path`` is ignored when ``watchlists/`` exists; kept for call-site compatibility.
-    """
-    if path is not None and path == DEFAULT_WATCHLIST_PATH:
-        return load_watchlists()
-    if path is not None and path.exists():
-        # Single-file override: treat as legacy multi-section
-        return _load_legacy_watchlist(path)
+def load_watchlist() -> list[WatchlistEntry]:
+    """All watchlist entries: watchlists/*.yaml merged with the UI overlay."""
     return load_watchlists()
 
 
@@ -244,8 +212,23 @@ def watchlist_counts(entries: list[WatchlistEntry] | None = None) -> dict[AssetC
     }
 
 
+# Settings removed in Phase 5: ignored now, so say so instead of silently changing behaviour.
+REMOVED_SETTINGS = {"LLM_BASE_URL": "OPENAI_BASE_URL", "VLLM_MODEL": "OPENAI_MODEL"}
+
+
+def _warn_removed_settings() -> None:
+    from dotenv import dotenv_values
+
+    env_file = PROJECT_ROOT / ".env"
+    seen = set(os.environ) | (set(dotenv_values(env_file)) if env_file.exists() else set())
+    for old, new in REMOVED_SETTINGS.items():
+        if old in seen:
+            logger.warning("%s is no longer read; set %s instead", old, new)
+
+
 @lru_cache
 def get_settings() -> Settings:
+    _warn_removed_settings()
     return Settings()
 
 

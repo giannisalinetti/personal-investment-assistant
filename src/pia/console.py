@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sys
 import threading
 import time
 from datetime import datetime
@@ -13,7 +12,6 @@ from rich.live import Live
 from rich.panel import Panel
 from rich.text import Text
 
-from pia.cli import command_parser
 from pia.config import settings
 from pia.state_persistence import load_state, stale_state_warning, state_age_hours
 
@@ -22,9 +20,7 @@ REFRESH_SECONDS = 10
 
 def _render_dashboard(document: dict | None) -> Panel:
     if document is None:
-        body = Text(
-            "No state.json found. Run `uv run pia-graph` or wait for a scheduled pia-run.", style="yellow"
-        )
+        body = Text("No state.json found. Run `pia monitor` or wait for a scheduled run.", style="yellow")
         return Panel(body, title="Personal Investment Assistant", border_style="red")
 
     lines: list[Text] = []
@@ -58,22 +54,8 @@ def _wait_for_quit(stop_event: threading.Event) -> None:
             stop_event.set()
 
 
-def _parse_args() -> None:
-    parser = command_parser(
-        "pia-console",
-        "Rich terminal dashboard — read-only view of data/state.json.",
-        epilog=(
-            "Refreshes every 10 seconds. Type q + Enter to quit.\n"
-            "Monitor scheduled runs continue independently.\n\n"
-            "Example:\n"
-            "  uv run pia-console"
-        ),
-    )
-    parser.parse_args()
-
-
-def main() -> None:
-    _parse_args()
+def run() -> None:
+    """``pia console``: live terminal view of data/state.json (q + Enter quits)."""
     console = Console()
     stop_event = threading.Event()
     threading.Thread(target=_wait_for_quit, args=(stop_event,), daemon=True).start()
@@ -86,10 +68,3 @@ def main() -> None:
                 if stop_event.is_set():
                     break
                 time.sleep(0.25)
-
-
-if __name__ == "__main__":
-    try:
-        main()
-    except KeyboardInterrupt:
-        sys.exit(0)

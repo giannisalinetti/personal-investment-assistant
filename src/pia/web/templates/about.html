@@ -21,9 +21,9 @@
   </ul>
   <h2>Interfaces</h2>
   <ul>
-    <li><strong>Web</strong> — this UI (<code>uv run pia-web</code>)</li>
-    <li><strong>Telegram</strong> — <code>uv run pia-bot</code></li>
-    <li><strong>CLI</strong> — <code>uv run pia-advisor</code>, <code>uv run pia-console</code></li>
+    <li><strong>Web</strong> — this UI (<code>pia web</code>)</li>
+    <li><strong>Telegram</strong> — runs inside <code>pia web</code> when the bot token is set (or <code>pia bot</code> on its own)</li>
+    <li><strong>CLI</strong> — <code>pia ask</code>, <code>pia monitor</code>, <code>pia console</code></li>
   </ul>
   {% if auth_required %}
   <p class="muted">API access requires <code>X-PIA-Token</code> or <code>?token=</code> (see <code>PIA_WEB_TOKEN</code> in .env).</p>

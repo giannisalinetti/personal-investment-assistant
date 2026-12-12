@@ -33,4 +33,4 @@ ENV PATH="/app/.venv/bin:$PATH" \
 USER pia
 EXPOSE 8765
 
-CMD ["pia-web"]
+CMD ["pia", "web"]
