@@ -2,6 +2,9 @@
 
 PIA watches your watchlist of **stocks**, **ETFs** and **ETCs** and helps you decide what to do with them. The **Monitor** runs three times a day and gives each instrument a **BUY / HOLD / TRIM / SELL** call from analyst targets, technicals, trend and news. The **Advisor** answers questions about it ("Should I buy ASML?", "How should I split €50k across my ETFs?", "Why did MU drop yesterday?"). You use it from a web dashboard, Telegram or the terminal. It's built with LangGraph and runs on a cloud model or entirely on your own machine.
 
+> [!IMPORTANT]
+> **Disclaimer:** Not financial advice, for personal and educational use.
+
 ## Choose your model
 
 PIA needs one LLM. Pick either column; both run the same features, and you can switch with one line in `.env`.
