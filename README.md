@@ -5,6 +5,8 @@ PIA watches your watchlist of **stocks**, **ETFs** and **ETCs** and helps you de
 > [!IMPORTANT]
 > **Disclaimer:** Not financial advice, for personal and educational use.
 
+![PIA dashboard: a summary of 1 BUY, 1 TRIM and 18 HOLD calls above cards for each stock, with price, analyst target and confidence](docs/images/dashboard-overview.png)
+
 ## Choose your model
 
 PIA needs one LLM. Pick either column; both run the same features, and you can switch with one line in `.env`.
@@ -140,12 +142,16 @@ Digests go to Telegram and, with `EMAIL_ENABLED=true`, to email.
 
 Click a dashboard row to see its price chart. **1D** and **1W** show 5-minute bars, and 1D adds a previous-close line. **1M–1Y** show the daily close with EMA 50 and EMA 200. Every range shows the analyst target and the stop.
 
+![Microsoft's card opened on its one-year price chart, with EMA 50 and EMA 200 lines, the stop level and markers on notable moves](docs/images/dashboard-chart.png)
+
 - **Markers:** ▲/▼ mark the range's largest daily moves, at most 8. A day counts when its move is at least 3% and at least 2.5× the stock's recent daily volatility.
 - **Move details:** clicking a marker shows the benchmark's move that day (labelled *stock-specific* or *mostly market-wide*), an *Earnings news* tag when relevant, the session's headlines, and a one-line **likely driver** written by the LLM from those headlines only. It shows that the news and the move happened together, not that one caused the other.
 
 A ticker that Yahoo Finance has no data for shows as **NO DATA**. One added in Settings after the last run shows as **PENDING**.
 
 ## The Advisor
+
+![The Advisor answering "Should I buy ASML?" with a HOLD call, price, target, reasons and main risk](docs/images/advisor.png)
 
 Ask in the web chat, with `/ask` on Telegram, or with `pia ask` in a terminal. The Advisor routes each question:
 
